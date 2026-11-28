@@ -31,10 +31,14 @@ import { LedgerChainAnchorer } from './ledger-chain-anchorer.js';
 import { createMetricsServer } from './metrics-server.js';
 import { TechnicalPurgeJob } from './purge.js';
 import { WorkerProcess } from './worker.js';
+import { createWorkerPools } from './pools.js';
 
 const config = loadConfig();
 const logger = pino({ level: config.logLevel });
-const workerPool = createPool({ connectionString: config.db.worker });
+// Follow-up de #111: `workerPool` lleva statement_timeout/lock_timeout de sesión
+// para que una corrida colgada se aborte en vez de bloquear su job para siempre.
+// El sellador y la purga usan `workerUnboundedPool` (ver pools.ts).
+const { bounded: workerPool, unbounded: workerUnboundedPool } = createWorkerPools(config);
 const relayPool = createPool({ connectionString: config.db.relay, max: 4 });
 // F3-03b: el handler del inbox actua como la aplicacion (RLS por tenant) y el
 // claim de eventos usa el rol minimo fluvia_inbox (ADR-0011).
@@ -220,7 +224,7 @@ const driftWatcher = new ProjectionDriftWatcher(workerPool, logger, {
 });
 // F1-09: purga de datos tecnicos. La politica (clases, retenciones, auditoria
 // atomica) vive en purge_technical_data() (0015); el job solo la invoca.
-const purgeJob = new TechnicalPurgeJob(workerPool, logger, {
+const purgeJob = new TechnicalPurgeJob(workerUnboundedPool, logger, {
   onResult: (rows) => {
     purgeRunsTotal.inc();
     for (const row of rows) {
@@ -356,7 +360,7 @@ const idempotencyWatchdog = new IdempotencyWatchdog(workerPool, logger, {
 // (0042). Sella checkpoints en dos fases (candidato → finalización tras el
 // horizonte de txid); la VERIFICACIÓN corre como check [7] de
 // verify-ledger-invariants.sql (CI por commit + restore drill), no aquí.
-const ledgerCheckpointer = new LedgerCheckpointer(workerPool, logger, {
+const ledgerCheckpointer = new LedgerCheckpointer(workerUnboundedPool, logger, {
   onResult: (health) => {
     ledgerChainCheckpoints.set({}, health.checkpointsTotal);
     ledgerChainSealedUpto.set({}, health.sealedUptoSeq);
@@ -416,6 +420,7 @@ async function shutdown(signal: string): Promise<void> {
   await worker.stop();
   await Promise.all([
     workerPool.end(),
+    workerUnboundedPool.end(),
     relayPool.end(),
     inboxPool.end(),
     appPool.end(),
