@@ -245,6 +245,23 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ WORKER_METRICS_PORT: '0' })).toThrow(ConfigError);
   });
 
+  it('bounds the worker watchdog pool with safe defaults (follow-up #111)', () => {
+    expect(loadConfig({}).workerQueryBounds).toEqual({
+      statementTimeoutMs: 300_000,
+      lockTimeoutMs: 30_000,
+    });
+    expect(
+      loadConfig({ WORKER_STATEMENT_TIMEOUT_MS: '60000', WORKER_LOCK_TIMEOUT_MS: '5000' })
+        .workerQueryBounds
+    ).toEqual({ statementTimeoutMs: 60_000, lockTimeoutMs: 5_000 });
+    // 0 = «sin límite» en Postgres: justo lo que la cota evita.
+    expect(() => loadConfig({ WORKER_STATEMENT_TIMEOUT_MS: '0' })).toThrow(ConfigError);
+    expect(() => loadConfig({ WORKER_LOCK_TIMEOUT_MS: '0' })).toThrow(ConfigError);
+    // Segundos en lugar de ms (300 en vez de 300000) se rechaza, no se acepta en silencio.
+    expect(() => loadConfig({ WORKER_STATEMENT_TIMEOUT_MS: '300' })).toThrow(ConfigError);
+    expect(() => loadConfig({ WORKER_STATEMENT_TIMEOUT_MS: '7200000' })).toThrow(ConfigError);
+  });
+
   it('parses inbox-processor toggles with safe defaults (F3-03b)', () => {
     expect(loadConfig({}).inbox).toEqual({ enabled: true, intervalMs: 1000 });
     expect(loadConfig({ INBOX_ENABLED: 'false' }).inbox.enabled).toBe(false);
