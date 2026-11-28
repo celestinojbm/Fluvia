@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@fluvia/config';
 import { createPool, type Pool } from '@fluvia/db';
+import { queryWithoutLockQueueing } from '@fluvia/db/testing';
 import { MerchantRiskWatchdog, type MerchantRiskHealth } from '../src/merchant-risk-watchdog.js';
 import { createWorkerPools, type WorkerPools } from '../src/pools.js';
 
@@ -46,7 +47,9 @@ async function withMerchantsLocked<T>(fn: () => Promise<T>): Promise<T> {
   const holder = await adminPool.connect();
   try {
     await holder.query('BEGIN');
-    await holder.query('LOCK TABLE merchants IN ACCESS EXCLUSIVE MODE');
+    // Sin quedarse en la cola: un ACCESS EXCLUSIVE encolado bloquearía a todos
+    // los demás archivos de test sobre `merchants` (ver queryWithoutLockQueueing).
+    await queryWithoutLockQueueing(holder, 'LOCK TABLE merchants IN ACCESS EXCLUSIVE MODE');
     return await fn();
   } finally {
     await holder.query('ROLLBACK').catch(() => undefined);
