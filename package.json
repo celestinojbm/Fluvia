@@ -6,7 +6,7 @@
   "description": "Fluvia \u2014 plataforma de pagos de extrema confiabilidad (Ledger de doble partida, Outbox transaccional, RLS multi-tenant)",
   "packageManager": "pnpm@10.33.0",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.23.4"
   },
   "scripts": {
     "build": "turbo run build",
@@ -22,16 +22,16 @@
   "devDependencies": {
     "@eslint/js": "^9.17.0",
     "eslint": "^9.17.0",
-    "prettier": "^3.4.0",
-    "turbo": "^2.5.0",
-    "typescript-eslint": "^8.19.0"
+    "prettier": "^3.10.1",
+    "turbo": "^2.11.13",
+    "typescript-eslint": "^8.73.0"
   },
   "pnpm": {
     "overrides": {
       "postcss@8.4.31": "^8.5.10",
       "tinypool@<2.1.2": "^2.1.2",
       "source-map-js@<1.2.2": "^1.2.2",
-      "vite@>=7 <7.3.7": "^7.3.7"
+      "vite@>=7 <7.3.7": ">=7.3.7"
     }
   }
 }

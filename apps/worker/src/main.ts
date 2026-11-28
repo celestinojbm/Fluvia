@@ -23,6 +23,8 @@ import { ReconciliationWatchdog, discrepancyCount } from './reconciliation-watch
 import { PayoutsWatchdog } from './payouts-watchdog.js';
 import { PayoutsRedriver } from './payouts-redriver.js';
 import { DisputesWatchdog } from './disputes-watchdog.js';
+import { MerchantRiskWatchdog } from './merchant-risk-watchdog.js';
+import { JobFreshnessMetrics } from './job-freshness.js';
 import { IdempotencyWatchdog } from './idempotency-watchdog.js';
 import { LedgerCheckpointer } from './ledger-checkpointer.js';
 import { LedgerChainAnchorer } from './ledger-chain-anchorer.js';
@@ -44,6 +46,9 @@ const webhookPool = createPool({ connectionString: config.db.webhook, max: 4 });
 // F1-07: metricas del plano worker (agregados anonimos, servidas en
 // WORKER_METRICS_PORT). Las alertas baseline viven en observability.md.
 const registry = new MetricsRegistry();
+// Follow-up de #110: frescura de los jobs periódicos. Sin esto, un watchdog que
+// deja de correr deja sus gauges congelados en el último valor (alerta en verde).
+const jobFreshness = new JobFreshnessMetrics(registry);
 const heartbeatsTotal = registry.counter(
   'fluvia_worker_heartbeats_total',
   'Latidos del proceso worker'
@@ -146,6 +151,18 @@ const disputesHeld = registry.gauge(
 const disputesAged = registry.gauge(
   'fluvia_disputes_aged',
   'Disputas vivas envejecidas (>7 días) — 0 = sano; riesgo de pérdida por no responder'
+);
+const merchantsPendingReview = registry.gauge(
+  'fluvia_merchants_pending_review',
+  'Comercios ACTIVOS sin declaración de afiliación estatal (pending_review, #108) — cola de Legal'
+);
+const merchantsPendingReviewTotal = registry.gauge(
+  'fluvia_merchants_pending_review_total',
+  'Comercios sin declaración de afiliación estatal, incluidos los congelados (#108)'
+);
+const merchantsDenylistedActive = registry.gauge(
+  'fluvia_merchants_denylisted_active',
+  'Comercios ACTIVOS cuyo nombre coincide con la denylist estatal (#92) — 0 = sano'
 );
 const idempotencyInProgress = registry.gauge(
   'fluvia_idempotency_in_progress',
@@ -309,6 +326,21 @@ const disputesWatchdog = new DisputesWatchdog(workerPool, logger, {
     disputesAged.set({}, health.heldAged);
   },
 });
+// #92/#108: cola de comercios pending_review y activos en la denylist. La
+// politica vive en sweep_merchant_risk() (0070); NO congela nada — congelar es
+// decision del operador por el CLI auditado (merchant-risk freeze).
+const merchantRiskFreshness = jobFreshness.track('merchant_risk', config.merchantRiskWatchdog);
+const merchantRiskWatchdog = new MerchantRiskWatchdog(workerPool, logger, {
+  onResult: (health) => {
+    merchantsPendingReview.set({}, health.pendingReviewActive);
+    merchantsPendingReviewTotal.set({}, health.pendingReviewTotal);
+    merchantsDenylistedActive.set({}, health.denylistedActive);
+  },
+  onRun: (result) => {
+    if (result === 'ok') merchantRiskFreshness.success();
+    else merchantRiskFreshness.failure();
+  },
+});
 // F6 (threat model §5): salud de la capa de idempotencia. La política vive en
 // sweep_idempotency_orphans() (0041); el job la invoca, expone los gauges y
 // ALERTA ante huérfanos `in_progress` envejecidos. NO transiciona nada (un
@@ -375,6 +407,7 @@ async function shutdown(signal: string): Promise<void> {
   payoutsWatchdog.stop();
   payoutsRedriver.stop();
   disputesWatchdog.stop();
+  merchantRiskWatchdog.stop();
   idempotencyWatchdog.stop();
   ledgerCheckpointer.stop();
   ledgerChainAnchorer.stop();
@@ -470,6 +503,20 @@ worker
       logger.info({ intervalMs: config.disputesWatchdog.intervalMs }, 'disputes watchdog started');
     } else {
       logger.info({}, 'disputes watchdog disabled by config (DISPUTES_WATCHDOG_ENABLED=false)');
+    }
+    if (config.merchantRiskWatchdog.enabled) {
+      // Primera corrida inmediata: la cola pending_review se ve desde el arranque.
+      void merchantRiskWatchdog.tick();
+      merchantRiskWatchdog.start(config.merchantRiskWatchdog.intervalMs);
+      logger.info(
+        { intervalMs: config.merchantRiskWatchdog.intervalMs },
+        'merchant risk watchdog started'
+      );
+    } else {
+      logger.info(
+        {},
+        'merchant risk watchdog disabled by config (MERCHANT_RISK_WATCHDOG_ENABLED=false)'
+      );
     }
     if (config.idempotencyWatchdog.enabled) {
       idempotencyWatchdog.start(config.idempotencyWatchdog.intervalMs);

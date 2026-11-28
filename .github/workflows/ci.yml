@@ -51,7 +51,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
           cache: pnpm
 
       - name: Install (reproducible)
@@ -91,21 +91,38 @@ jobs:
         # consistente para el restore drill.
         run: pnpm --filter @fluvia/api run drill:worker-down
 
-      - name: Asegurar pg_dump 16+ (para el restore drill)
+      - name: Fijar pg_dump/pg_restore a la major del servidor (PG16) para el restore drill
+        # La major del cliente debe COINCIDIR con la del servidor, no solo ser
+        # >= 16: un dump de pg_dump 17+ emite `SET transaction_timeout`, que un
+        # servidor 16 no reconoce, y `pg_restore --exit-on-error` aborta. Pasó al
+        # cambiar ubuntu-latest a 26.04 (pg_dump 18 preinstalado). Se instala el
+        # cliente 16 si hace falta y se antepone al PATH de los pasos siguientes.
+        # Ubuntu 26.04 ya NO trae postgresql-client-16 en sus repos: se instala
+        # desde el repo oficial PGDG (apt.postgresql.org), firmado con su clave.
         run: |
           major=$(pg_dump --version | awk '{print $NF}' | cut -d. -f1)
-          echo "pg_dump major=$major"
-          if [ "$major" -lt 16 ]; then
-            sudo apt-get update && sudo apt-get install -y postgresql-client-16
+          echo "pg_dump major en PATH=$major"
+          if [ "$major" != "16" ]; then
+            if [ ! -x /usr/lib/postgresql/16/bin/pg_dump ]; then
+              . /etc/os-release
+              sudo install -d /usr/share/postgresql-common/pgdg
+              sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+                https://www.postgresql.org/media/keys/ACCC4CF8.asc
+              echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+                | sudo tee /etc/apt/sources.list.d/pgdg.list
+              sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-16
+            fi
+            echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
           fi
-          pg_dump --version
 
       - name: Restore drill — Gate Restore (F6, TM-04)
         # Ensaya el runbook de recuperación de desastre sobre PG16 real:
         # pg_dump -Fc -> pg_restore --exit-on-error en base fresca -> invariantes +
         # paridad (checksums row-level) sobre la copia -> drift detectado + rebuild
         # -> RLS preservado. Corre tras la suite (BD poblada, como una copia real).
-        run: pnpm --filter @fluvia/api run drill:restore
+        run: |
+          pg_dump --version | grep -qE ' 16\.' || { echo "pg_dump no es 16: $(pg_dump --version)"; exit 1; }
+          pnpm --filter @fluvia/api run drill:restore
 
       - name: Load-chaos drill — resiliencia bajo carga + fallo (F6, load-soak-chaos)
         # Ataca las redes de seguridad de V2-R1 (pool acotado + cotas de tiempo por
@@ -121,6 +138,16 @@ jobs:
   security:
     name: Secret scanning, dependencias y SBOM
     runs-on: ubuntu-latest
+    env:
+      # Binarios de syft/grype con versión y SHA256 (asset linux_amd64, de los
+      # checksums.txt oficiales de cada release) EXPLÍCITOS, igual que
+      # GITLEAKS_VERSION: el SHA de la action no fija el binario que descarga.
+      # Al subir una versión, actualizar SU checksum aquí (si no coincide, el
+      # job falla cerrado).
+      SYFT_BIN_VERSION: v1.42.3
+      SYFT_BIN_SHA256: 0d6be741479eddd2c8644a288990c04f3df0d609bbc1599a005532a9dff63509
+      GRYPE_BIN_VERSION: v0.97.1
+      GRYPE_BIN_SHA256: 6215a5900dff667751503f68e4f475390e122938d15f1e4a1dc2eb044c57ff7b
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -140,7 +167,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
           cache: pnpm
 
       - name: Install (reproducible)
@@ -167,12 +194,26 @@ jobs:
         # release). Reproducible: `pnpm licenses:check --strict`.
         run: pnpm licenses:check --strict
 
+      - name: Test del instalador de syft/grype (sin red)
+        run: bash scripts/ci/preinstall-anchore-tool.test.sh
+
+      # PR #111: sbom-action/scan-action instalan su binario con install.sh de
+      # `main`, que consulta github.com/anchore/<tool>/releases/<v> y recibió
+      # HTTP 504 en 4 de 4 intentos. Ambas actions miran ANTES el tool cache;
+      # se preinstala ahí desde el asset del release (curl --retry, SHA256
+      # fijado arriba) y así ya no descargan nada.
+      - name: Preinstalar syft y grype (tool cache, reintentos, SHA256 fijado)
+        run: |
+          bash scripts/ci/preinstall-anchore-tool.sh syft "$SYFT_BIN_VERSION" "$SYFT_BIN_SHA256"
+          bash scripts/ci/preinstall-anchore-tool.sh grype "$GRYPE_BIN_VERSION" "$GRYPE_BIN_SHA256"
+
       - name: SBOM (syft, SPDX)
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
           path: .
           format: spdx-json
           artifact-name: fluvia-sbom.spdx.json
+          syft-version: ${{ env.SYFT_BIN_VERSION }}
 
       # F6 (threat model §5 — Secretos/cadena): el SBOM se generaba pero nadie
       # lo LEÍA (capacidad simulada). Grype escanea el mismo árbol y ROMPE el
@@ -187,3 +228,4 @@ jobs:
           fail-build: true
           severity-cutoff: high
           output-format: table
+          grype-version: ${{ env.GRYPE_BIN_VERSION }}
