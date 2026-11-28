@@ -1,4 +1,4 @@
-import { MostradorFigure } from '@/components/figures/mostrador/figure';
+import { ArrowDown, ArrowLeftRight, ArrowRight, Landmark, Wallet } from 'lucide-react';
 import { ContactForm } from '@/app/lib/contact-form';
 import { FluviaLogo, FluviaSymbol } from '@/app/lib/brand';
 import FadeContent from '@/components/reactbits/FadeContent';
@@ -33,6 +33,24 @@ function Heading({
     </ScrollReveal>
   );
 }
+
+const steps = [
+  {
+    icon: Wallet,
+    title: 'Tu cliente paga',
+    detail: 'Enlace, código o tarjeta virtual.',
+  },
+  {
+    icon: ArrowLeftRight,
+    title: 'Fluvia lo procesa',
+    detail: '',
+  },
+  {
+    icon: Landmark,
+    title: 'El dinero llega a tu cuenta',
+    detail: '',
+  },
+] as const;
 
 const card = {
   theme: 'light' as const,
@@ -112,22 +130,52 @@ export default function HomePage() {
           aria-labelledby="como-title"
           className="mx-auto w-full max-w-6xl px-5 pb-16 md:px-8"
         >
-          <div className="mb-8 max-w-3xl">
-            <Heading as="h2" id="como-title" className="fl-h2">
-              Cómo se mueve un pago
-            </Heading>
-            <FadeContent duration={0.6} initialOpacity={0.45} threshold={0.15}>
-              <p className="mt-4 text-[var(--fl-ink-2)]">
-                Una ficha sale de quien paga y llega a tu cajón. Si el recorrido no se completa,
-                vuelve a la bandeja. El crédito va en otro cajón, cerrado, y no se mezcla con el
-                saldo.
-              </p>
-            </FadeContent>
-          </div>
-          <FadeContent duration={0.65} initialOpacity={0.45} threshold={0.12}>
-            <div className="mostrador-card">
-              <MostradorFigure />
-            </div>
+          <Heading as="h2" id="como-title" className="fl-h2 mb-8">
+            Cómo se mueve un pago
+          </Heading>
+          <ol className="m-0 grid list-none gap-4 p-0 md:grid-cols-3 md:gap-8">
+            {steps.map((step, index) => {
+              const Icon = step.icon;
+              return (
+                <li key={step.title} className="relative">
+                  <FadeContent
+                    delay={index * 0.16}
+                    duration={0.45}
+                    initialOpacity={0.2}
+                    threshold={0.2}
+                    className="h-full"
+                  >
+                    <div className="flex h-full flex-col rounded-3xl bg-[var(--fl-white)] p-7 md:p-8">
+                      <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--fl-black)] text-[var(--fl-mint)]">
+                        <Icon aria-hidden="true" className="size-7" />
+                      </span>
+                      <p className="mt-5 text-lg font-extrabold tracking-[0.08em] text-[var(--fl-ink-2)]">
+                        <span className="sr-only">Paso </span>
+                        {index + 1}
+                      </p>
+                      <h3 className="fl-h3 mt-2">{step.title}</h3>
+                      {step.detail ? (
+                        <p className="mt-3 text-[var(--fl-ink-2)]">{step.detail}</p>
+                      ) : null}
+                    </div>
+                  </FadeContent>
+                  {index < steps.length - 1 ? (
+                    <span
+                      aria-hidden="true"
+                      className="flex justify-center py-2 text-[var(--fl-black)] md:absolute md:top-1/2 md:-right-7 md:-translate-y-1/2 md:py-0"
+                    >
+                      <ArrowDown className="size-7 md:hidden" />
+                      <ArrowRight className="hidden size-6 md:block" />
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ol>
+          <FadeContent delay={0.48} duration={0.45} initialOpacity={0.2} threshold={0.2}>
+            <p className="mt-8 max-w-3xl text-[var(--fl-ink-2)]">
+              Las cuotas y el crédito van aparte del saldo.
+            </p>
           </FadeContent>
         </section>
 

@@ -21,6 +21,8 @@ export interface FadeContentProps extends HTMLAttributes<HTMLDivElement> {
   effect?: 'fade' | 'focus' | 'develop' | 'dissolve' | 'mist' | 'pixel';
   blur?: boolean | number;
   duration?: number;
+  /** Seconds to wait before the fade, so siblings can reveal in order. */
+  delay?: number;
   initialOpacity?: number;
   threshold?: number;
   trigger?: 'scroll' | 'mount';
@@ -37,6 +39,7 @@ export default function FadeContent({
   effect = 'fade',
   blur = false,
   duration = 0.6,
+  delay = 0,
   initialOpacity = 0.35,
   threshold = 0.15,
   trigger = 'scroll',
@@ -68,13 +71,14 @@ export default function FadeContent({
     }
 
     const seconds = Math.max(duration, 0.05);
+    const wait = Math.max(delay, 0);
     const blurPx = blur === true ? 6 : typeof blur === 'number' ? Math.max(blur, 0) : 0;
     el.style.transition = 'none';
     el.style.opacity = String(initialOpacity);
     el.style.filter = blurPx > 0 ? `blur(${blurPx}px)` : '';
 
     const show = () => {
-      el.style.transition = `opacity ${seconds}s ease, filter ${seconds}s ease`;
+      el.style.transition = `opacity ${seconds}s ease ${wait}s, filter ${seconds}s ease ${wait}s`;
       el.style.opacity = '1';
       el.style.filter = '';
     };
@@ -94,7 +98,7 @@ export default function FadeContent({
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [blur, duration, effect, initialOpacity, once, threshold, trigger]);
+  }, [blur, delay, duration, effect, initialOpacity, once, threshold, trigger]);
 
   return (
     <div ref={ref} className={className} {...props}>
