@@ -2,7 +2,7 @@
 
 import { ArrowRight } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
-import { Button } from '@/components/ui/button';
+import StarBorder from '@/components/reactbits/StarBorder';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
@@ -84,10 +84,27 @@ export function ContactForm() {
         Escríbenos si quieres hablar de tu comercio. Esta página no cobra.
       </p>
       <div>
-        <Button type="submit" disabled={status === 'sending'}>
+        <StarBorder
+          type="submit"
+          disabled={status === 'sending'}
+          backgroundColor="#000000"
+          textColor="#b2fce4"
+          color="#b2fce4"
+          trailColor="#ffffff"
+          borderColor="rgba(178, 252, 228, 0.45)"
+          radius={999}
+          thickness={1.25}
+          stars={1}
+          glow={0.35}
+          sparkle={false}
+          duration={9}
+          hover="none"
+          clickPulse={false}
+          className="h-14 gap-3 px-7 py-0 text-lg leading-none font-extrabold md:h-16 md:px-8 md:text-xl [&_svg]:pointer-events-none [&_svg]:size-5 md:[&_svg]:size-6"
+        >
           {status === 'sending' ? 'Enviando' : 'Enviar'}
           <ArrowRight aria-hidden="true" />
-        </Button>
+        </StarBorder>
       </div>
       {notice ? (
         <p role="status" className="font-semibold text-[var(--fl-black)]">

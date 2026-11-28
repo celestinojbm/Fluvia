@@ -3,10 +3,9 @@
 import dynamic from 'next/dynamic';
 import { useEffect, useState, type ReactNode } from 'react';
 
-const MostradorLive = dynamic(
-  () => import('./live').then((mod) => mod.MostradorLive),
-  { ssr: false }
-);
+const MostradorLive = dynamic(() => import('./live').then((mod) => mod.MostradorLive), {
+  ssr: false,
+});
 
 /**
  * El póster (reposo, sin motion) es lo que llega en el HTML.

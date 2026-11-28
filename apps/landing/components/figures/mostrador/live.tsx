@@ -5,14 +5,7 @@ import { Plate } from '../../iso/react/draw';
 import { asksForStillness, follow, useInView, useLoop, useReadout } from '../../iso/react/live';
 import { MostradorArt } from './art';
 import { END_SCREEN, frameOf, HOME_SCREEN, REST_FRAME, WIDTH } from './geometry';
-import {
-  END,
-  HOME,
-  readoutOf,
-  tourTarget,
-  travelFromScreen,
-  type Station,
-} from './model';
+import { END, HOME, readoutOf, tourTarget, travelFromScreen, type Station } from './model';
 
 const WORDS: Record<Station, string> = {
   tray: 'en la bandeja',
@@ -79,7 +72,8 @@ export function MostradorLive() {
       paint(HOME);
       return false;
     }
-    const idle = idleAt.current === 0 ? Number.POSITIVE_INFINITY : (performance.now() - idleAt.current) / 1000;
+    const idle =
+      idleAt.current === 0 ? Number.POSITIVE_INFINITY : (performance.now() - idleAt.current) / 1000;
     if (!dragging.current && idle > 4.5) {
       clock.current += dt;
       const tour = tourTarget(clock.current);
@@ -125,7 +119,12 @@ export function MostradorLive() {
           className="outline-none"
           onKeyDown={(event) => {
             if (event.target !== event.currentTarget) return;
-            if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'Home' && event.key !== 'End') {
+            if (
+              event.key !== 'ArrowRight' &&
+              event.key !== 'ArrowLeft' &&
+              event.key !== 'Home' &&
+              event.key !== 'End'
+            ) {
               return;
             }
             event.preventDefault();

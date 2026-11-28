@@ -1,6 +1,48 @@
 import { MostradorFigure } from '@/components/figures/mostrador/figure';
 import { ContactForm } from '@/app/lib/contact-form';
 import { FluviaLogo, FluviaSymbol } from '@/app/lib/brand';
+import FadeContent from '@/components/reactbits/FadeContent';
+import ScrollReveal from '@/components/reactbits/ScrollReveal';
+import SpotlightCard from '@/components/reactbits/SpotlightCard';
+
+const reveal = {
+  enableBlur: false,
+  baseRotation: 0,
+  baseOffset: 0,
+  baseOpacity: 0.4,
+  effect: 'fade' as const,
+  mode: 'enter' as const,
+  duration: 0.55,
+  stagger: 0.03,
+};
+
+function Heading({
+  as,
+  id,
+  className,
+  children,
+}: {
+  as: 'h1' | 'h2' | 'h3';
+  id?: string;
+  className: string;
+  children: string;
+}) {
+  return (
+    <ScrollReveal as={as} id={id} containerClassName={className} {...reveal}>
+      {children}
+    </ScrollReveal>
+  );
+}
+
+const card = {
+  theme: 'light' as const,
+  spotlightColor: '#000000',
+  softness: 0.85,
+  flare: false,
+  grain: 0,
+  ambient: false,
+  border: 'transparent',
+};
 
 export default function HomePage() {
   return (
@@ -33,7 +75,9 @@ export default function HomePage() {
             <FluviaSymbol size={36} />
             Para tu comercio
           </p>
-          <h1 className="fl-h1 lg:col-span-2">Pagos que mueven tu negocio</h1>
+          <Heading as="h1" className="fl-h1 lg:col-span-2">
+            Pagos que mueven tu negocio
+          </Heading>
           <div>
             <p className="max-w-2xl text-[var(--fl-ink-2)]">
               Cobra en el mostrador, con un enlace o con un código. Quien te compra paga con su
@@ -44,16 +88,23 @@ export default function HomePage() {
               saldo propio.
             </p>
           </div>
-          <div
+          <SpotlightCard
             id="escribir"
-            className="rounded-3xl bg-[var(--fl-white)] p-7 shadow-[0_16px_40px_rgba(0,0,0,0.08)] md:p-10"
+            {...card}
+            intensity={0.5}
+            spotlightSize={320}
+            borderGlow={0.18}
+            shadow="0 16px 40px rgba(0,0,0,0.08)"
+            className="p-7 md:p-10"
           >
-            <h2 className="fl-h2">Escríbenos</h2>
+            <Heading as="h2" className="fl-h2">
+              Escríbenos
+            </Heading>
             <p className="mt-3 mb-6 text-[var(--fl-ink-2)]">
               Cuéntanos de tu comercio con tu correo.
             </p>
             <ContactForm />
-          </div>
+          </SpotlightCard>
         </section>
 
         <section
@@ -62,52 +113,83 @@ export default function HomePage() {
           className="mx-auto w-full max-w-6xl px-5 pb-16 md:px-8"
         >
           <div className="mb-8 max-w-3xl">
-            <h2 id="como-title" className="fl-h2">
+            <Heading as="h2" id="como-title" className="fl-h2">
               Cómo se mueve un pago
-            </h2>
-            <p className="mt-4 text-[var(--fl-ink-2)]">
-              Una ficha sale de quien paga y llega a tu cajón. Si el recorrido no se completa, vuelve
-              a la bandeja. El crédito va en otro cajón, cerrado, y no se mezcla con el saldo.
-            </p>
+            </Heading>
+            <FadeContent duration={0.6} initialOpacity={0.45} threshold={0.15}>
+              <p className="mt-4 text-[var(--fl-ink-2)]">
+                Una ficha sale de quien paga y llega a tu cajón. Si el recorrido no se completa,
+                vuelve a la bandeja. El crédito va en otro cajón, cerrado, y no se mezcla con el
+                saldo.
+              </p>
+            </FadeContent>
           </div>
-          <div className="mostrador-card">
-            <MostradorFigure />
-          </div>
+          <FadeContent duration={0.65} initialOpacity={0.45} threshold={0.12}>
+            <div className="mostrador-card">
+              <MostradorFigure />
+            </div>
+          </FadeContent>
         </section>
 
         <section aria-labelledby="orillas" className="mx-auto w-full max-w-6xl px-5 pb-20 md:px-8">
-          <h2 id="orillas" className="fl-h2 mb-8">
+          <Heading as="h2" id="orillas" className="fl-h2 mb-8">
             Las dos orillas
-          </h2>
-          <div className="grid gap-4 md:grid-cols-3">
-            <article className="rounded-3xl bg-[var(--fl-white)] p-7 md:p-8">
-              <h3 className="fl-h3">
-                Tu comercio
-              </h3>
-              <p className="mt-3 text-[var(--fl-ink-2)]">
-                Cobras en el mostrador, con un enlace de pago o con un código. Publicas tu perfil
-                en el directorio solo si tú lo decides.
-              </p>
-            </article>
-            <article className="rounded-3xl bg-[var(--fl-white)] p-7 md:p-8">
-              <h3 className="fl-h3">
-                Quien paga
-              </h3>
-              <p className="mt-3 text-[var(--fl-ink-2)]">
-                La billetera guarda el saldo propio. Con la tarjeta virtual pagas en comercios Fluvia:
-                la bloqueas y le pones límites cuando quieras.
-              </p>
-            </article>
-            <article className="rounded-3xl border-2 border-[var(--fl-credit)] bg-[var(--fl-white)] p-7 md:p-8">
-              <h3 className="fl-h3 fl-credit">
-                Cuotas
-              </h3>
-              <p className="mt-3">
-                Con un límite aprobado, una compra se divide en cuotas. El crédito no es saldo
-                propio.
-              </p>
-            </article>
-          </div>
+          </Heading>
+          <FadeContent duration={0.6} initialOpacity={0.45} threshold={0.12}>
+            <div className="grid gap-4 md:grid-cols-3">
+              <SpotlightCard
+                as="article"
+                {...card}
+                intensity={0.45}
+                spotlightSize={260}
+                borderGlow={0.12}
+                shadow="none"
+                className="p-7 md:p-8"
+              >
+                <Heading as="h3" className="fl-h3">
+                  Tu comercio
+                </Heading>
+                <p className="mt-3 text-[var(--fl-ink-2)]">
+                  Cobras en el mostrador, con un enlace de pago o con un código. Publicas tu perfil
+                  en el directorio solo si tú lo decides.
+                </p>
+              </SpotlightCard>
+              <SpotlightCard
+                as="article"
+                {...card}
+                intensity={0.45}
+                spotlightSize={260}
+                borderGlow={0.12}
+                shadow="none"
+                className="p-7 md:p-8"
+              >
+                <Heading as="h3" className="fl-h3">
+                  Quien paga
+                </Heading>
+                <p className="mt-3 text-[var(--fl-ink-2)]">
+                  La billetera guarda el saldo propio. Con la tarjeta virtual pagas en comercios
+                  Fluvia: la bloqueas y le pones límites cuando quieras.
+                </p>
+              </SpotlightCard>
+              <SpotlightCard
+                as="article"
+                {...card}
+                intensity={0.4}
+                spotlightSize={260}
+                borderGlow={0}
+                shadow="none"
+                className="border-2 border-[var(--fl-credit)] p-7 md:p-8"
+              >
+                <Heading as="h3" className="fl-h3 fl-credit">
+                  Cuotas
+                </Heading>
+                <p className="mt-3">
+                  Con un límite aprobado, una compra se divide en cuotas. El crédito no es saldo
+                  propio.
+                </p>
+              </SpotlightCard>
+            </div>
+          </FadeContent>
         </section>
       </main>
 
@@ -118,11 +200,18 @@ export default function HomePage() {
             <p className="mt-4 max-w-xl text-[var(--fl-ink-2)]">
               Esta página no cobra ni mueve dinero. Fluvia, en sandbox, no opera con dinero real.
             </p>
+            <p className="mt-3 max-w-xl text-[var(--fl-ink-2)]">
+              ScrollReveal, FadeContent, SpotlightCard y StarBorder son de React Bits (David Haz),
+              licencia MIT con Commons Clause. Se usan en esta página y no se redistribuyen como
+              kit.
+            </p>
           </div>
           <p>
             <a href="#escribir">Escríbenos</a>
             <span aria-hidden="true"> · </span>
             <a href="/licenses/manrope-OFL-1.1.txt">Manrope, OFL-1.1</a>
+            <span aria-hidden="true"> · </span>
+            <a href="/licenses/react-bits-MIT-Commons-Clause.txt">React Bits</a>
           </p>
         </div>
       </footer>
