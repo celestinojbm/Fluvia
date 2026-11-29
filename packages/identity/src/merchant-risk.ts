@@ -5,7 +5,9 @@ import {
   IdentityError,
   MerchantNotFoundError,
   MerchantOnboardingBlockedError,
+  MerchantSanctionsHoldError,
   isMerchantOnboardingBlockedDbError,
+  isMerchantSanctionsHoldDbError,
 } from './errors.js';
 import type { StateAffiliation } from './schemas.js';
 
@@ -160,7 +162,9 @@ export class MerchantRiskAdmin {
 
   /**
    * Descongela. Falla con {@link MerchantOnboardingBlockedError} si el comercio
-   * está declarado estatal o su nombre está en la lista (hasta dictamen).
+   * está declarado estatal o su nombre está en la lista (hasta dictamen), y con
+   * {@link MerchantSanctionsHoldError} si tiene una coincidencia SDN abierta o
+   * confirmada (#90, 0071).
    */
   async unfreeze(raw: {
     merchantId: string;
@@ -215,6 +219,7 @@ export class MerchantRiskAdmin {
       return { merchant: toMerchant(updated), changed: true };
     } catch (err) {
       if (isMerchantOnboardingBlockedDbError(err)) throw new MerchantOnboardingBlockedError();
+      if (isMerchantSanctionsHoldDbError(err)) throw new MerchantSanctionsHoldError();
       throw err;
     }
   }

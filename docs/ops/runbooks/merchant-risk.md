@@ -1,6 +1,6 @@
-# Runbook — Comercios estatales y congelación (#92)
+# Runbook — Comercios estatales, sanciones SDN y congelación (#92, #90)
 
-Estado: Activo · Migración `0069_merchant_state_block_and_freeze.sql` · CLI `merchant-risk` (`@fluvia/identity`).
+Estado: Activo · Migraciones `0069_merchant_state_block_and_freeze.sql` y `0071_sanctions_screening.sql` · CLI `merchant-risk` (`@fluvia/identity`).
 
 **Contexto.** Hasta que haya dictamen de sanciones (#82, borrador `docs/legal/RIESGOS-VE.md` §1; ese archivo aún no está en el repo), Fluvia **no da de alta** comercios del Gobierno de Venezuela ni con participación estatal (PDVSA incluida). Además, desde 0069 `merchants.status = 'frozen'` se hace cumplir en el **motor**: antes existía pero ningún servicio lo leía, así que un comercio "congelado" seguía cobrando.
 
@@ -106,6 +106,75 @@ El worker corre `sweep_merchant_risk()` cada `MERCHANT_RISK_WATCHDOG_INTERVAL_MS
 - `show --merchant <uuid>` muestra `FROZEN`/`ACTIVE`, la afiliación y `declaration=pending_review|declared`.
 - Un `POST /v1/payment_intents` del comercio congelado responde `403 merchant_frozen` y no crea filas; la `Idempotency-Key` sigue disponible para reintentar tras descongelar.
 - Auditoría: `audit_events` con `action = 'platform.operation'`, `resource_id = <merchant>` y la razón (panel «Eventos», `audit-investigation.md`).
+
+## F. Filtrado SDN de OFAC (#90, migración 0071)
+
+**Qué hace.** Compara el nombre de cada comercio contra la lista SDN de OFAC (personas y entidades, con sus alias). Si coincide, el **motor**:
+
+- **congela** el comercio en la misma transacción del alta o del renombrado (no rechaza el alta, a diferencia de la lista de #92);
+- **registra** la coincidencia en `sanctions_screening_hits` (`open`), con el nombre listado, el nombre del comercio y la carga de la lista que coincidió;
+- **impide descongelar** mientras haya una coincidencia `open` o `confirmed` (SQLSTATE `FV454`, `MerchantSanctionsHoldError`).
+
+**Por qué congela en vez de rechazar.** Comparar solo nombres contra miles de entradas da falsos positivos. Un rechazo no deja rastro ni camino de revisión; un comercio congelado ya no puede cobrar ni recibir payouts (`FV453`) y Legal lo revisa.
+
+**Regla de coincidencia.** Todas las palabras de la entrada SDN tienen que estar en el nombre del comercio, en cualquier orden. Antes se normalizan igual que en #92 (sin tildes ni signos, siglas juntas) y se quitan artículos y formas societarias (`de`, `la`, `S.A.`, `C.A.`, `LLC`…). Así, `MADURO MOROS, Nicolas` atrapa «Bodegón Nicolás Maduro Moros». Un nombre listado con menos de 4 letras comparables no se carga: coincidiría con medio padrón.
+
+**El comercio no ve nada.** Ningún rol `fluvia_*` tiene acceso a las tablas de sanciones. La API muestra el comercio como `frozen`, sin el motivo.
+
+### Cargar la lista
+
+1. Descarga `SDN.CSV` y `ALT.CSV` («legacy CSV») de la web de OFAC (Sanctions List Service). El sandbox no tiene salida a internet: Fluvia **no** descarga la lista. La procedencia la certifica el operador y el SHA-256 de cada archivo queda en la carga.
+2. Carga y re-screening en **una sola transacción** auditada:
+
+```bash
+pnpm --filter @fluvia/identity run merchant-risk -- sanctions-import \
+  --sdn ./SDN.CSV --alt ./ALT.CSV --published 2026-11-28 \
+  --actor <uuid-operador> --reason "Publicación OFAC 2026-11-28"
+```
+
+La salida lista los comercios con coincidencias nuevas y los que quedaron `FROZEN`.
+
+**Salvaguardas** (fallan sin tocar la lista vigente):
+
+- un CSV que no tiene el formato de OFAC (columna, tipo o `alt_type` desconocidos, alias de una parte ausente…) falla con la línea exacta;
+- menos de 1000 partes (`--min-parties`), o menos de la mitad de la lista vigente: un archivo truncado vaciaría la lista. Si la reducción es real, repite con `--allow-shrink`;
+- `--published` tiene que ser una fecha real (`YYYY-MM-DD`).
+
+Estado de la última carga y de la cola: `sanctions-status`.
+
+### Revisar coincidencias
+
+```bash
+pnpm --filter @fluvia/identity run merchant-risk -- sanctions-hits --status open
+# Falso positivo (homónimo, otra persona/entidad):
+pnpm --filter @fluvia/identity run merchant-risk -- sanctions-clear \
+  --hit <uuid> --actor <uuid-operador> --reason "Homónimo: RIF distinto (Legal 2026-12-01)"
+pnpm --filter @fluvia/identity run merchant-risk -- unfreeze \
+  --merchant <uuid> --actor <uuid-operador> --reason "Coincidencia SDN descartada por Legal"
+# Coincidencia real:
+pnpm --filter @fluvia/identity run merchant-risk -- sanctions-confirm \
+  --hit <uuid> --actor <uuid-operador> --reason "Es la entidad listada (ent_num 1234)"
+```
+
+- Una coincidencia se revisa **una vez**: `open` → `cleared` o `confirmed`. No se edita ni se borra.
+- **Descartar no descongela.** Después hay que hacer `unfreeze`, que falla si al comercio le queda otra coincidencia abierta.
+- **Lo descartado no reaparece** al recargar la lista: la clave es el `ent_num` de OFAC, que se mantiene entre publicaciones.
+- **Confirmada es definitiva.** El motor no deja activo el comercio. Si OFAC retira a la parte de la lista, levantar la retención exige una migración nueva: es una decisión explícita, no un flag operativo.
+- Si el comercio se renombra, la coincidencia conserva el nombre que tenía al detectarla.
+
+`sanctions-rescreen` repite la revisión sin recargar la lista (p. ej. para verificar). Es idempotente: no duplica coincidencias ni reabre las descartadas.
+
+### Requisito de despliegue
+
+Las funciones de sanciones y el pool admin necesitan un dueño que **se salte RLS**: superusuario en local, `BYPASSRLS` en cloud (`multi-tenancy.md` §4). Si no, fallan cerrado con `FLUVIA_SANCTIONS_SCREEN_BLIND` y no dejan descongelar. Sin esa protección verían 0 coincidencias y dejarían pasar a un comercio retenido.
+
+### Límites (no cubiertos todavía)
+
+- **Solo comercios.** No se filtran clientes ni socios: el cliente de cuotas necesita datos de KYC (#86) para que comparar nombres sirva de algo, y los socios aún no tienen modelo.
+- **Sin regla del 50 % ni beneficiarios finales.** No hay datos de propiedad hasta el KYB (#86).
+- **Sin coincidencia aproximada ni transliteración.** Una falta de ortografía o una grafía distinta (`Mohammed`/`Muhammad`) no coincide. Una letra suelta pegada a la forma societaria (`GRUPO X S.A.` → `xsa`) tampoco.
+- **Solo la SDN.** No se cargan otras listas de OFAC (non-SDN) ni la ONU o la UE.
+- **La carga es manual.** No hay job diario ni alerta de lista vieja. Se carga cada vez que OFAC publique un cambio.
 
 ## Relación con el kill switch (#91, PR #104)
 
