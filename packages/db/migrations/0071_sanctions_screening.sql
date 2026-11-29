@@ -23,10 +23,13 @@
 -- (2) `sanctions_list_entries`: la lista VIGENTE (nombre principal y alias),
 --     reemplazada entera en cada carga. Solo personas y entidades: buques y
 --     aeronaves no son comercios.
--- (3) `sanctions_screening_hits`: una fila por (comercio, entrada SDN) que
---     coincidió. Estado open -> cleared (falso positivo) | confirmed. La clave
---     es el `ent_num` de OFAC, estable entre cargas: un falso positivo revisado
---     no reaparece al recargar la lista.
+-- (3) `sanctions_screening_hits`: una fila por (comercio, entrada SDN, nombre
+--     del comercio) que coincidió. Estado open -> cleared (falso positivo) |
+--     confirmed. La clave usa el `ent_num` de OFAC, estable entre cargas: un
+--     falso positivo revisado no reaparece al recargar la lista. Y usa las
+--     palabras del nombre del comercio: lo que Legal descartó fue ESE nombre;
+--     si el comercio se renombra (p. ej. al nombre listado exacto), la
+--     coincidencia es nueva y se revisa otra vez.
 -- (4) El MOTOR decide, como en 0069:
 --     - alta o renombrado con coincidencia no descartada: el comercio queda
 --       `frozen` y la coincidencia se registra en la MISMA transacción;
@@ -34,7 +37,7 @@
 --       registrar) falla con SQLSTATE FV454.
 -- (5) `fluvia_sanctions_rescreen_merchants()`: tras cargar una lista, revisa
 --     todos los comercios, registra las coincidencias nuevas y congela a los
---     activos que tengan alguna abierta.
+--     activos que tengan alguna abierta o confirmada.
 --
 -- Ningún rol de runtime lee ni escribe estas tablas: el comercio no ve que
 -- tiene una coincidencia (no se le avisa), y cargar/revisar es plano de
@@ -149,6 +152,9 @@ CREATE TABLE sanctions_screening_hits (
   -- puede renombrarse, la coincidencia no debe cambiar con ellos.
   listed_name    TEXT NOT NULL,
   merchant_name  TEXT NOT NULL,
+  -- Palabras comparables del nombre revisado: un renombrado cosmético (tildes,
+  -- mayúsculas, «C.A.») conserva el descarte; uno que cambia palabras, no.
+  merchant_tokens TEXT[] GENERATED ALWAYS AS (fluvia_sanctions_tokens(merchant_name)) STORED,
   import_id      UUID NOT NULL REFERENCES sanctions_list_imports (id),
   detected_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   status         TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'cleared', 'confirmed')),
@@ -156,7 +162,8 @@ CREATE TABLE sanctions_screening_hits (
   reviewed_at    TIMESTAMPTZ,
   review_reason  TEXT,
   FOREIGN KEY (merchant_id, tenant_id) REFERENCES merchants (id, tenant_id),
-  CONSTRAINT sanctions_screening_hits_one_per_party UNIQUE (merchant_id, source, source_ref),
+  CONSTRAINT sanctions_screening_hits_one_per_party_name
+    UNIQUE (merchant_id, source, source_ref, merchant_tokens),
   CONSTRAINT sanctions_screening_hits_review_coherent CHECK (
     (status = 'open' AND reviewed_by IS NULL AND reviewed_at IS NULL AND review_reason IS NULL) OR
     (status <> 'open' AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL
@@ -247,8 +254,9 @@ $$;
 REVOKE EXECUTE ON FUNCTION fluvia_sanctions_matches(TEXT) FROM PUBLIC;
 
 -- ¿Tiene el comercio una coincidencia que impide que esté activo? Abierta o
--- confirmada ya registrada, o una entrada vigente que coincide con `p_name` y
--- que Legal no descartó para ESTE comercio.
+-- confirmada ya registrada (con cualquier nombre), o una entrada vigente que
+-- coincide con `p_name` y que Legal no descartó para ESTE comercio con ESTE
+-- nombre (mismas palabras comparables).
 --
 -- Falla CERRADO: si el dueño está sujeto a RLS sobre las coincidencias (cloud
 -- sin BYPASSRLS), descongelar desde el plano de plataforma (sin app.tenant_id)
@@ -275,6 +283,7 @@ BEGIN
       WHERE h.merchant_id = p_merchant_id
         AND h.source = m.source
         AND h.source_ref = m.source_ref
+        AND h.merchant_tokens = fluvia_sanctions_tokens(p_name)
         AND h.status = 'cleared'
     )
   );
@@ -326,7 +335,8 @@ CREATE TRIGGER merchants_z_sanctions_screen
   FOR EACH ROW EXECUTE FUNCTION fluvia_merchant_sanctions_screen();
 
 -- Registra las coincidencias del nombre actual. ON CONFLICT: una parte ya
--- registrada (abierta, descartada o confirmada) no se duplica ni se reabre.
+-- registrada para este nombre (abierta, descartada o confirmada) no se duplica
+-- ni se reabre.
 CREATE OR REPLACE FUNCTION fluvia_merchant_sanctions_record()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -338,7 +348,7 @@ BEGIN
     (tenant_id, merchant_id, source, source_ref, listed_name, merchant_name, import_id)
   SELECT NEW.tenant_id, NEW.id, m.source, m.source_ref, m.listed_name, NEW.name, m.import_id
   FROM fluvia_sanctions_matches(NEW.name) m
-  ON CONFLICT ON CONSTRAINT sanctions_screening_hits_one_per_party DO NOTHING;
+  ON CONFLICT ON CONSTRAINT sanctions_screening_hits_one_per_party_name DO NOTHING;
   RETURN NULL;
 END;
 $$;
@@ -385,7 +395,7 @@ BEGIN
     FROM merchants mr
     CROSS JOIN LATERAL fluvia_sanctions_matches(mr.name) x
     WHERE mr.deleted_at IS NULL
-    ON CONFLICT ON CONSTRAINT sanctions_screening_hits_one_per_party DO NOTHING
+    ON CONFLICT ON CONSTRAINT sanctions_screening_hits_one_per_party_name DO NOTHING
     RETURNING sanctions_screening_hits.merchant_id
   )
   SELECT coalesce(array_agg(a.merchant_id), '{}'::uuid[]) INTO v_added FROM added a;
@@ -397,7 +407,7 @@ BEGIN
       AND mr.deleted_at IS NULL
       AND EXISTS (
         SELECT 1 FROM sanctions_screening_hits h
-        WHERE h.merchant_id = mr.id AND h.status = 'open'
+        WHERE h.merchant_id = mr.id AND h.status IN ('open', 'confirmed')
       )
     RETURNING mr.id
   ),

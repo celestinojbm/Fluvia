@@ -102,6 +102,8 @@ export {
   parseCsv,
   OfacCsvFormatError,
   SanctionsListTooSmallError,
+  SanctionsMassFreezeError,
+  DEFAULT_MAX_SANCTIONS_FREEZES,
   SanctionsHitNotFoundError,
   SanctionsHitAlreadyReviewedError,
   type OfacSdnEntry,

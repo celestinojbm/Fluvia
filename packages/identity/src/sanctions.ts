@@ -53,6 +53,25 @@ export class SanctionsListTooSmallError extends IdentityError {
   }
 }
 
+/**
+ * La carga congelaría a más comercios ACTIVOS que el límite. Comparar solo
+ * nombres da falsos positivos (una entrada como «TACO LLC» o «THE BASE» queda
+ * en una palabra), y congelar corta el dinero de comercios reales: por encima
+ * del límite el operador revisa primero con `--dry-run` y repite con
+ * `--max-freezes`. La lista vigente no cambia.
+ */
+export class SanctionsMassFreezeError extends IdentityError {
+  constructor(
+    readonly merchantIds: string[],
+    readonly limit: number
+  ) {
+    super(
+      `Sanctions import would freeze ${merchantIds.length} active merchants (limit ${limit}); ` +
+        'review them with --dry-run and repeat with --max-freezes'
+    );
+  }
+}
+
 export class SanctionsHitNotFoundError extends IdentityError {
   constructor() {
     super('Sanctions screening hit not found');
@@ -333,7 +352,12 @@ export interface SanctionsImportResult {
   /** Nombres sin palabras comparables (p. ej. solo siglas cortas), no cargados. */
   skippedNames: number;
   rescreened: RescreenedMerchant[];
+  /** true = simulación: nada se guardó (ni lista, ni coincidencias, ni congelados, ni auditoría). */
+  dryRun: boolean;
 }
+
+/** Máximo de comercios activos que una carga puede congelar sin `--max-freezes`. */
+export const DEFAULT_MAX_SANCTIONS_FREEZES = 20;
 
 /** Mínimo de partes por defecto. La SDN real tiene varios miles; un archivo con menos está truncado o no es el de OFAC. */
 export const DEFAULT_MIN_SANCTIONS_PARTIES = 1000;
@@ -363,7 +387,18 @@ const ImportInput = z.object({
   minParties: z.number().int().min(1).default(DEFAULT_MIN_SANCTIONS_PARTIES),
   /** Acepta una lista con menos de la mitad de partes que la carga anterior. */
   allowShrink: z.boolean().default(false),
+  /** Máximo de comercios activos que esta carga puede congelar. */
+  maxFreezes: z.number().int().min(0).default(DEFAULT_MAX_SANCTIONS_FREEZES),
+  /** Simula la carga y el re-screening, y deshace todo. */
+  dryRun: z.boolean().default(false),
 });
+
+/** Corta la transacción de una simulación (ROLLBACK) llevando su resultado. */
+class DryRunRollback extends Error {
+  constructor(readonly result: SanctionsImportResult) {
+    super('dry run');
+  }
+}
 const RescreenInput = z.object({ actorId: Actor, reason: Reason });
 const ReviewInput = z.object({
   hitId: Id,
@@ -462,6 +497,10 @@ export class SanctionsScreeningAdmin {
    * Reemplaza la lista vigente por la de estos archivos y re-revisa a TODOS los
    * comercios, en una sola transacción auditada: no hay ventana con la lista
    * nueva cargada y los comercios existentes sin revisar.
+   *
+   * Si congelaría a más de `maxFreezes` comercios activos, falla sin tocar nada
+   * ({@link SanctionsMassFreezeError}). `dryRun` hace todo y lo deshace: sirve
+   * para ver qué comercios se congelarían antes de cargar.
    */
   async importOfacSdn(raw: {
     sdnCsv: Buffer;
@@ -471,6 +510,8 @@ export class SanctionsScreeningAdmin {
     reason: string;
     minParties?: number;
     allowShrink?: boolean;
+    maxFreezes?: number;
+    dryRun?: boolean;
   }): Promise<SanctionsImportResult> {
     const input = ImportInput.parse(raw);
     // latin1: los CSV de OFAC son ASCII/Windows-1252; un byte raro no debe
@@ -502,60 +543,61 @@ export class SanctionsScreeningAdmin {
       parties: parsed.parties,
     };
 
-    return withPlatformOperation(
-      this.adminPool,
-      { actorId: input.actorId, reason: input.reason, resourceType: 'sanctions_list', details },
-      async (c) => {
-        await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [IMPORT_LOCK]);
+    try {
+      return await withPlatformOperation(
+        this.adminPool,
+        { actorId: input.actorId, reason: input.reason, resourceType: 'sanctions_list', details },
+        async (c) => {
+          await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [IMPORT_LOCK]);
 
-        if (!input.allowShrink) {
-          const prev = await c.query<{ parties: string }>(
-            `SELECT count(DISTINCT source_ref) AS parties FROM sanctions_list_entries
+          if (!input.allowShrink) {
+            const prev = await c.query<{ parties: string }>(
+              `SELECT count(DISTINCT source_ref) AS parties FROM sanctions_list_entries
              WHERE source = 'ofac_sdn'`
-          );
-          const previous = Number(prev.rows[0]!.parties);
-          if (parsed.parties * 2 < previous) {
-            throw new SanctionsListTooSmallError(parsed.parties, Math.ceil(previous / 2));
+            );
+            const previous = Number(prev.rows[0]!.parties);
+            if (parsed.parties * 2 < previous) {
+              throw new SanctionsListTooSmallError(parsed.parties, Math.ceil(previous / 2));
+            }
           }
-        }
 
-        // Misma condición que el CHECK `sanctions_list_entries_tokens_comparable`
-        // (0071), evaluada en el motor: los nombres sin palabras comparables se
-        // cuentan y no se cargan.
-        const counts = await c.query<{ kept: number; skipped: number }>(
-          `SELECT count(*) FILTER (WHERE t.comparable)::int AS kept,
+          // Misma condición que el CHECK `sanctions_list_entries_tokens_comparable`
+          // (0071), evaluada en el motor: los nombres sin palabras comparables se
+          // cuentan y no se cargan.
+          const counts = await c.query<{ kept: number; skipped: number }>(
+            `SELECT count(*) FILTER (WHERE t.comparable)::int AS kept,
                   count(*) FILTER (WHERE NOT t.comparable)::int AS skipped
            FROM jsonb_to_recordset($1::jsonb) AS r(name text)
            CROSS JOIN LATERAL (
              SELECT cardinality(fluvia_sanctions_tokens(r.name)) > 0
                 AND length(array_to_string(fluvia_sanctions_tokens(r.name), '')) >= 4 AS comparable
            ) t`,
-          [rows]
-        );
-        const { kept, skipped } = counts.rows[0]!;
-        if (kept === 0) throw new SanctionsListTooSmallError(0, input.minParties);
+            [rows]
+          );
+          const { kept, skipped } = counts.rows[0]!;
+          if (kept === 0) throw new SanctionsListTooSmallError(0, input.minParties);
 
-        const imp = await c.query<ImportRow>(
-          `INSERT INTO sanctions_list_imports
+          const imp = await c.query<ImportRow>(
+            `INSERT INTO sanctions_list_imports
              (source, published_on, primary_file_sha256, alias_file_sha256,
               entry_count, skipped_count, imported_by, reason)
            VALUES ('ofac_sdn', $1, $2, $3, $4, $5, $6, $7)
            RETURNING ${IMPORT_COLUMNS}`,
-          [
-            input.publishedOn,
-            details.primaryFileSha256,
-            details.aliasFileSha256,
-            kept,
-            skipped,
-            input.actorId,
-            input.reason,
-          ]
-        );
-        const importRow = imp.rows[0]!;
+            [
+              input.publishedOn,
+              details.primaryFileSha256,
+              details.aliasFileSha256,
+              kept,
+              skipped,
+              input.actorId,
+              input.reason,
+            ]
+          );
+          const importRow = imp.rows[0]!;
 
-        await c.query(`DELETE FROM sanctions_list_entries WHERE source = 'ofac_sdn'`);
-        await c.query(
-          `INSERT INTO sanctions_list_entries
+          await c.query(`DELETE FROM sanctions_list_entries WHERE source = 'ofac_sdn'`);
+          await c.query(
+            `INSERT INTO sanctions_list_entries
              (import_id, source, source_ref, alias_ref, name, name_kind, party_type, programs)
            SELECT $2, 'ofac_sdn', r.source_ref, r.alias_ref, r.name, r.name_kind, r.party_type,
                   r.programs
@@ -563,24 +605,36 @@ export class SanctionsScreeningAdmin {
                   name text, name_kind text, party_type text, programs text)
            WHERE cardinality(fluvia_sanctions_tokens(r.name)) > 0
              AND length(array_to_string(fluvia_sanctions_tokens(r.name), '')) >= 4`,
-          [rows, importRow.id]
-        );
+            [rows, importRow.id]
+          );
 
-        const rescreened = await this.runRescreen(c);
-        Object.assign(details, {
-          importId: importRow.id,
-          entryCount: kept,
-          skippedCount: skipped,
-          ...summarize(rescreened),
-        });
-        return {
-          import: toImport(importRow),
-          parties: parsed.parties,
-          skippedNames: skipped,
-          rescreened,
-        };
-      }
-    );
+          const rescreened = await this.runRescreen(c);
+          const result: SanctionsImportResult = {
+            import: toImport(importRow),
+            parties: parsed.parties,
+            skippedNames: skipped,
+            rescreened,
+            dryRun: input.dryRun,
+          };
+          // Las dos salidas sin efecto lanzan: withPlatformOperation hace ROLLBACK.
+          if (input.dryRun) throw new DryRunRollback(result);
+          const frozen = rescreened.filter((r) => r.frozen).map((r) => r.merchantId);
+          if (frozen.length > input.maxFreezes) {
+            throw new SanctionsMassFreezeError(frozen, input.maxFreezes);
+          }
+          Object.assign(details, {
+            importId: importRow.id,
+            entryCount: kept,
+            skippedCount: skipped,
+            ...summarize(rescreened),
+          });
+          return result;
+        }
+      );
+    } catch (err) {
+      if (err instanceof DryRunRollback) return err.result;
+      throw err;
+    }
   }
 
   /**

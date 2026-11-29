@@ -124,7 +124,15 @@ El worker corre `sweep_merchant_risk()` cada `MERCHANT_RISK_WATCHDOG_INTERVAL_MS
 ### Cargar la lista
 
 1. Descarga `SDN.CSV` y `ALT.CSV` («legacy CSV») de la web de OFAC (Sanctions List Service). El sandbox no tiene salida a internet: Fluvia **no** descarga la lista. La procedencia la certifica el operador y el SHA-256 de cada archivo queda en la carga.
-2. Carga y re-screening en **una sola transacción** auditada:
+2. **Simula primero** (`--dry-run`): hace la carga y el re-screening y lo deshace todo. Lista los comercios que se congelarían, sin límite y sin dejar rastro:
+
+```bash
+pnpm --filter @fluvia/identity run merchant-risk -- sanctions-import \
+  --sdn ./SDN.CSV --alt ./ALT.CSV --published 2026-11-28 \
+  --actor <uuid-operador> --reason "Simulación OFAC 2026-11-28" --dry-run
+```
+
+3. Carga y re-screening en **una sola transacción** auditada:
 
 ```bash
 pnpm --filter @fluvia/identity run merchant-risk -- sanctions-import \
@@ -138,7 +146,8 @@ La salida lista los comercios con coincidencias nuevas y los que quedaron `FROZE
 
 - un CSV que no tiene el formato de OFAC (columna, tipo o `alt_type` desconocidos, alias de una parte ausente…) falla con la línea exacta;
 - menos de 1000 partes (`--min-parties`), o menos de la mitad de la lista vigente: un archivo truncado vaciaría la lista. Si la reducción es real, repite con `--allow-shrink`;
-- `--published` tiene que ser una fecha real (`YYYY-MM-DD`).
+- `--published` tiene que ser una fecha real (`YYYY-MM-DD`);
+- más de **20 comercios activos** congelados de golpe (`--max-freezes`). Con la SDN real, entradas como `TACO LLC`, `THE BASE`, `LOS ROJOS` o `AGUILAR AGUILAR Y CIA. LTDA.` quedan en **una sola palabra** comparable y atrapan a cualquier «Taquería Taco Loco» o «Ferretería Aguilar». Revisa la lista del `--dry-run` y, si los congelados son esperables, repite con `--max-freezes <n>`.
 
 Estado de la última carga y de la cola: `sanctions-status`.
 
@@ -158,9 +167,9 @@ pnpm --filter @fluvia/identity run merchant-risk -- sanctions-confirm \
 
 - Una coincidencia se revisa **una vez**: `open` → `cleared` o `confirmed`. No se edita ni se borra.
 - **Descartar no descongela.** Después hay que hacer `unfreeze`, que falla si al comercio le queda otra coincidencia abierta.
-- **Lo descartado no reaparece** al recargar la lista: la clave es el `ent_num` de OFAC, que se mantiene entre publicaciones.
+- **Lo descartado no reaparece** al recargar la lista: la clave es el `ent_num` de OFAC, que se mantiene entre publicaciones, más las palabras del nombre del comercio que Legal revisó.
 - **Confirmada es definitiva.** El motor no deja activo el comercio. Si OFAC retira a la parte de la lista, levantar la retención exige una migración nueva: es una decisión explícita, no un flag operativo.
-- Si el comercio se renombra, la coincidencia conserva el nombre que tenía al detectarla.
+- Si el comercio se renombra, la coincidencia conserva el nombre que tenía al detectarla. **El descarte vale para ese nombre**: un renombrado cosmético (mayúsculas, tildes, `C.A.`) lo conserva; uno que cambia palabras y sigue coincidiendo (p. ej. al nombre listado exacto) congela de nuevo y abre otra coincidencia.
 
 `sanctions-rescreen` repite la revisión sin recargar la lista (p. ej. para verificar). Es idempotente: no duplica coincidencias ni reabre las descartadas.
 
@@ -175,6 +184,9 @@ Las funciones de sanciones y el pool admin necesitan un dueño que **se salte RL
 - **Sin coincidencia aproximada ni transliteración.** Una falta de ortografía o una grafía distinta (`Mohammed`/`Muhammad`) no coincide. Una letra suelta pegada a la forma societaria (`GRUPO X S.A.` → `xsa`) tampoco.
 - **Solo la SDN.** No se cargan otras listas de OFAC (non-SDN) ni la ONU o la UE.
 - **La carga es manual.** No hay job diario ni alerta de lista vieja. Se carga cada vez que OFAC publique un cambio.
+- **Falsos positivos esperables.** Medido con la SDN real (17.717 partes, 37.709 nombres cargados): 1.277 nombres quedan en una sola palabra comparable, y hay alias de personas en dos palabras muy comunes (`DIAZ, Francisco`, `MORENO, Daniel`, `RODRIGUEZ, Antonio`). Un comercio con nombre de persona («Francisco Díaz Repuestos») o con una de esas palabras se congela y va a revisión. Por eso congela y no rechaza, y por eso el `--dry-run` y `--max-freezes`.
+- **Nombres sin letras latinas no se comparan.** «Газпром» o un nombre en árabe quedan sin palabras comparables y no coinciden con nada (lo mismo que la lista de #92).
+- **Ventana de carrera.** Un alta que se confirma mientras corre una carga se compara con la lista anterior. La atrapa la siguiente carga o un `sanctions-rescreen`.
 
 ## Relación con el kill switch (#91, PR #104)
 

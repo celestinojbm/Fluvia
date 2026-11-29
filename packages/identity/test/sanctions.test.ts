@@ -16,6 +16,7 @@ import {
   SanctionsHitAlreadyReviewedError,
   SanctionsHitNotFoundError,
   SanctionsListTooSmallError,
+  SanctionsMassFreezeError,
   SanctionsScreeningAdmin,
   parseCsv,
   parseOfacSdnCsv,
@@ -438,6 +439,38 @@ describe('revisión de coincidencias y descongelar', () => {
     expect(await sanctions.listHits({ merchantId: m.id })).toHaveLength(1);
   });
 
+  it('el descarte vale para ESE nombre: renombrarse al nombre listado exacto vuelve a congelar y abre otra coincidencia', async () => {
+    const { org, m, hit, listName } = await frozenWithHit();
+    await sanctions.reviewHit({ hitId: hit.id, decision: 'cleared', actorId: OPS, reason: 'fp' });
+    await risk.unfreeze({ merchantId: m.id, reason: 'Legal OK', actorId: OPS });
+
+    // Renombrado cosmético (mayúsculas, tildes, forma societaria): mismas
+    // palabras comparables, el descarte sigue valiendo.
+    const cosmetic = await service.updateMerchant(org, m.id, {
+      name: `${m.name.toUpperCase()} C.A.`,
+    });
+    expect(cosmetic.status).toBe('active');
+    expect(await sanctions.listHits({ merchantId: m.id })).toHaveLength(1);
+
+    // El comercio, con su propio rol, se renombra al nombre listado exacto
+    // más una palabra: Legal no revisó ESTE nombre.
+    const renamed = await service.updateMerchant(org, m.id, { name: `${listName} Holding` });
+    expect(renamed.status).toBe('frozen');
+    const hits = await sanctions.listHits({ merchantId: m.id });
+    expect(hits.map((h) => h.status).sort()).toEqual(['cleared', 'open']);
+    expect(hits.find((h) => h.status === 'open')).toMatchObject({
+      sourceRef: hit.sourceRef,
+      merchantName: `${listName} Holding`,
+    });
+    await expect(
+      risk.unfreeze({ merchantId: m.id, reason: 'intento', actorId: OPS })
+    ).rejects.toBeInstanceOf(MerchantSanctionsHoldError);
+
+    // El re-screening no duplica la coincidencia nueva.
+    await sanctions.rescreen({ actorId: OPS, reason: 'verificación' });
+    expect(await sanctions.listHits({ merchantId: m.id })).toHaveLength(2);
+  });
+
   it('descartar una parte no libera de otra: con una segunda coincidencia abierta sigue retenido', async () => {
     const [a, b] = [word(), word()];
     await importList([{ name: a.toUpperCase() + ' ALFA' }, { name: b.toUpperCase() + ' BETA' }]);
@@ -550,6 +583,59 @@ describe('carga de la lista y re-screening', () => {
       `SELECT count(*)::int AS n FROM sanctions_list_entries`
     );
     expect(entries.rows[0]!.n).toBe(3);
+  });
+
+  it('una carga que congelaría a más comercios activos que el límite falla sin tocar nada; --dry-run los muestra', async () => {
+    const w = word();
+    const merchants = await Promise.all(
+      ['Norte', 'Sur', 'Este'].map((s) => newMerchant(`${w} Repuestos ${s}`))
+    );
+    const ids = merchants.map(({ m }) => m.id).sort();
+    const vigente = await sanctions.latestImport();
+    const load = (opts: { maxFreezes?: number; dryRun?: boolean }) =>
+      sanctions.importOfacSdn({
+        sdnCsv: Buffer.from(`${refSeq++},"${w.toUpperCase()} REPUESTOS",-0- ,"P"`),
+        publishedOn: '2026-11-29',
+        actorId: OPS,
+        reason: 'carga con muchos congelados',
+        minParties: 1,
+        allowShrink: true,
+        ...opts,
+      });
+    const untouched = async () => {
+      expect(await sanctions.latestImport()).toEqual(vigente);
+      for (const id of ids) {
+        expect(await statusOf(id)).toBe('active');
+        expect(await sanctions.listHits({ merchantId: id })).toEqual([]);
+      }
+    };
+
+    const err = await load({ maxFreezes: 2 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SanctionsMassFreezeError);
+    expect([...(err as SanctionsMassFreezeError).merchantIds].sort()).toEqual(ids);
+    await untouched();
+
+    // Simulación: dice a quién congelaría, sin límite, y no deja rastro.
+    const dry = await load({ maxFreezes: 0, dryRun: true });
+    expect(dry.dryRun).toBe(true);
+    expect(
+      dry.rescreened
+        .filter((r) => r.frozen)
+        .map((r) => r.merchantId)
+        .sort()
+    ).toEqual(ids);
+    await untouched();
+    const audit = await ctx.admin.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM audit_events
+       WHERE action = 'platform.operation' AND after_summary->>'importId' = $1`,
+      [dry.import.id]
+    );
+    expect(audit.rows[0]!.n).toBe(0);
+
+    // Con el límite subido a conciencia, carga y congela.
+    const done = await load({ maxFreezes: 3 });
+    expect(done.dryRun).toBe(false);
+    for (const id of ids) expect(await statusOf(id)).toBe('frozen');
   });
 
   it('un archivo mal formado no toca la lista vigente', async () => {

@@ -30,7 +30,8 @@ import {
  *
  * Sanciones (#90, migración 0071):
  *   pnpm --filter @fluvia/identity run merchant-risk -- sanctions-import \
- *     --sdn ./SDN.CSV --alt ./ALT.CSV --published 2026-11-28 --actor <uuid> --reason "Carga diaria"
+ *     --sdn ./SDN.CSV --alt ./ALT.CSV --published 2026-11-28 --actor <uuid> --reason "Carga diaria" \
+ *     [--dry-run] [--max-freezes 20]
  *   pnpm --filter @fluvia/identity run merchant-risk -- sanctions-status
  *   pnpm --filter @fluvia/identity run merchant-risk -- sanctions-rescreen --actor <uuid> --reason "…"
  *   pnpm --filter @fluvia/identity run merchant-risk -- sanctions-hits [--status open] [--merchant <uuid>]
@@ -65,7 +66,7 @@ const USAGE = `uso: merchant-risk <${COMMANDS.join('|')}> [opciones]
   denylist-retire  --id <uuid> --actor <uuid del operador> --reason <por qué>
   sanctions-import --sdn <SDN.CSV> [--alt <ALT.CSV>] --published <YYYY-MM-DD>
                    --actor <uuid del operador> --reason <por qué>
-                   [--min-parties <n>] [--allow-shrink]
+                   [--min-parties <n>] [--allow-shrink] [--max-freezes <n>] [--dry-run]
   sanctions-status
   sanctions-rescreen --actor <uuid del operador> --reason <por qué>
   sanctions-hits   [--status open|cleared|confirmed] [--merchant <uuid>]
@@ -91,6 +92,8 @@ const { positionals, values } = parseArgs({
     published: { type: 'string' },
     'min-parties': { type: 'string' },
     'allow-shrink': { type: 'boolean' },
+    'max-freezes': { type: 'string' },
+    'dry-run': { type: 'boolean' },
     status: { type: 'string' },
     hit: { type: 'string' },
   },
@@ -208,15 +211,23 @@ try {
       if (!values.sdn) throw new Error('--sdn <SDN.CSV> is required');
       const minParties =
         values['min-parties'] === undefined ? undefined : Number(values['min-parties']);
+      const maxFreezes =
+        values['max-freezes'] === undefined ? undefined : Number(values['max-freezes']);
       const res = await sanctions.importOfacSdn({
         sdnCsv: await readFile(values.sdn),
         altCsv: values.alt ? await readFile(values.alt) : undefined,
         publishedOn: values.published ?? '',
         minParties,
         allowShrink: values['allow-shrink'],
+        maxFreezes,
+        dryRun: values['dry-run'],
         ...write,
       });
-      console.log(`IMPORTED: ${showImport(res.import)} | ${res.parties} parties`);
+      console.log(
+        res.dryRun
+          ? `DRY RUN (nothing saved): ${res.import.entryCount} names | ${res.parties} parties`
+          : `IMPORTED: ${showImport(res.import)} | ${res.parties} parties`
+      );
       console.log(showRescreened(res.rescreened));
       break;
     }
