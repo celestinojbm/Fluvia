@@ -93,3 +93,11 @@ export {
   type ScreenResult,
   type FreezeResult,
 } from './merchant-risk.js';
+export {
+  VE_RIF_LETTERS,
+  type VeRifLetter,
+  computeVeRifCheckDigit,
+  isValidVeRif,
+  parseVeRif,
+  formatVeRif,
+} from './ve-rif.js';

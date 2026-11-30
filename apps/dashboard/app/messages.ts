@@ -322,6 +322,8 @@ interface Messages {
   merchantNameLabel: string;
   merchantCountryLabel: string;
   merchantCountryHint: string;
+  merchantTaxIdLabel: string;
+  merchantTaxIdHint: string;
   merchantCurrencyLabel: string;
   // #92: declaración de afiliación estatal (obligatoria, sin default)
   merchantAffiliationLegend: string;
@@ -667,6 +669,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     merchantNameLabel: 'Nombre del comercio',
     merchantCountryLabel: 'País (código ISO de 2 letras)',
     merchantCountryHint: 'Ej.: CO',
+    merchantTaxIdLabel: 'RIF del comercio',
+    merchantTaxIdHint: 'Obligatorio en Venezuela. Ej.: J-12345678-9, con el dígito final.',
     merchantCurrencyLabel: 'Moneda predeterminada',
     merchantAffiliationLegend: '¿El comercio pertenece a un Estado o a un gobierno?',
     merchantAffiliationOptions: {
@@ -1020,6 +1024,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     merchantNameLabel: 'Merchant name',
     merchantCountryLabel: 'Country (2-letter ISO code)',
     merchantCountryHint: 'E.g. CO',
+    merchantTaxIdLabel: 'Merchant RIF (Venezuelan tax ID)',
+    merchantTaxIdHint: 'Required in Venezuela. E.g. J-12345678-9, including the last digit.',
     merchantCurrencyLabel: 'Default currency',
     merchantAffiliationLegend: 'Is this merchant owned by a state or a government?',
     merchantAffiliationOptions: {

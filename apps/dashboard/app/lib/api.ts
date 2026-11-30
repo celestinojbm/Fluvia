@@ -330,6 +330,8 @@ export interface Merchant {
   status: 'active' | 'frozen';
   /** #92: afiliación estatal declarada; null en comercios legados. */
   stateAffiliation?: 'none' | 'government' | 'state_owned' | null;
+  /** #86: RIF canónico de un comercio VE (`J070133805`); null en el resto. */
+  taxId?: string | null;
   createdAt: string;
 }
 
