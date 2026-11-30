@@ -61,6 +61,7 @@ export {
   PaymentIntentService,
   type CreateIntentInput,
   type PaymentIntentDto,
+  type PaymentIntentSettlementDto,
   type TransitionOptions,
   type TxClient,
 } from './service.js';
