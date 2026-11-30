@@ -249,6 +249,62 @@ describe('OnboardingWizard — paso 2 (comercio) y recorrido completo', () => {
     expect(alert).not.toHaveTextContent(/PDVSA|sanci|lista/i);
   });
 
+  it('#86: el RIF solo se pide para VE y solo entonces viaja al proxy', async () => {
+    const fetchFn = stubFetchSequence([
+      { status: 201, body: ORG_OK },
+      {
+        status: 201,
+        body: { ...MERCHANT_OK, merchant: { ...MERCHANT_OK.merchant, country: 'VE' } },
+      },
+    ]);
+    const navigate = vi.fn();
+    const { container } = render(<OnboardingWizard locale="es" navigate={navigate} />);
+    await fillOrgStep();
+    await screen.findByText('Paso 2 de 2 — Comercio');
+    expect(screen.queryByLabelText('RIF del comercio')).not.toBeInTheDocument();
+
+    const country = screen.getByLabelText('País (código ISO de 2 letras)');
+    await userEvent.clear(country);
+    await userEvent.type(country, 'VE');
+    const rif = screen.getByLabelText('RIF del comercio');
+    expect(rif).toBeRequired();
+    expect(rif).toHaveAccessibleDescription(/Obligatorio en Venezuela/);
+    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(results.violations).toEqual([]);
+
+    await userEvent.type(rif, 'J-07013380-5');
+    await fillMerchantStep();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
+    const [, init] = fetchFn.mock.calls[1] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({
+      name: 'Mi Tienda',
+      country: 'VE',
+      defaultCurrency: 'COP',
+      stateAffiliation: 'none',
+      taxId: 'J-07013380-5',
+    });
+  });
+
+  it('#86: si el país deja de ser VE, el RIF tecleado no viaja', async () => {
+    const fetchFn = stubFetchSequence([
+      { status: 201, body: ORG_OK },
+      { status: 201, body: MERCHANT_OK },
+    ]);
+    render(<OnboardingWizard locale="es" navigate={vi.fn()} />);
+    await fillOrgStep();
+    await screen.findByText('Paso 2 de 2 — Comercio');
+    const country = screen.getByLabelText('País (código ISO de 2 letras)');
+    await userEvent.clear(country);
+    await userEvent.type(country, 'VE');
+    await userEvent.type(screen.getByLabelText('RIF del comercio'), 'J-07013380-5');
+    await userEvent.clear(country);
+    await userEvent.type(country, 'CO');
+    await fillMerchantStep();
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(2));
+    const [, init] = fetchFn.mock.calls[1] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('taxId');
+  });
+
   it('anti double-submit on step 2', async () => {
     const fetchFn = stubFetchSequence([
       { status: 201, body: ORG_OK },
