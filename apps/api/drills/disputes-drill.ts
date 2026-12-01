@@ -47,7 +47,7 @@ import { Money } from '@fluvia/money';
 import { DisputeService } from '@fluvia/payments-core';
 import { buildApp } from '../src/app.js';
 
-const CURRENCY = 'COP'; // exponente 0
+const CURRENCY = 'COP'; // exponente 2 (montos en centavos)
 const SEED = 100_000; // disponible sembrado que funda los apartes
 const AMOUNT = 30_000; // disputa principal (won)
 const AMOUNT_LOST = 20_000; // segunda disputa (lost)

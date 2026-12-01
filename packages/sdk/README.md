@@ -20,7 +20,7 @@ const fluvia = new FluviaClient({
 // Crear un payment intent (el Idempotency-Key se autogenera si no se pasa uno).
 const intent = await fluvia.paymentIntents.create({
   merchant_id: merchantId,
-  amount: 50_000, // unidades menores (COP → sin decimales)
+  amount: 50_000, // unidades menores (COP en centavos → $ 500,00)
   currency: 'COP',
 });
 
