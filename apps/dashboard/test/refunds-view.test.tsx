@@ -30,7 +30,7 @@ describe('RefundsList', () => {
     expect(refundLink.getAttribute('href')).toBe('/o/o1/refunds/re_abcdef123456');
     const paymentLink = screen.getByRole('link', { name: /pi_abcd/ });
     expect(paymentLink.getAttribute('href')).toBe('/o/o1/payments/pi_abcdef123456');
-    expect(screen.getByText('$ 40.000')).toBeInTheDocument();
+    expect(screen.getByText('$ 400,00')).toBeInTheDocument();
 
     rerender(<RefundsList refunds={[]} orgId="o1" locale="es" signOutHref="/logout" />);
     expect(screen.getByText('Sin reembolsos.')).toBeInTheDocument();

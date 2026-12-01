@@ -39,7 +39,7 @@ describe('DisputesList', () => {
     );
     const link = screen.getByRole('link', { name: /dp_abcd/ });
     expect(link.getAttribute('href')).toBe('/o/o1/disputes/dp_abcdef123456');
-    expect(screen.getByText('$ 30.000')).toBeInTheDocument();
+    expect(screen.getByText('$ 300,00')).toBeInTheDocument();
     expect(screen.getByText('won')).toBeInTheDocument();
 
     rerender(<DisputesList disputes={[]} orgId="o1" locale="es" signOutHref="/logout" />);

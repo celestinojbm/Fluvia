@@ -48,7 +48,7 @@ describe('CheckoutClient', () => {
     mockFetch((url) => (url.includes('/confirm') ? COMPLETED_VIEW : OPEN_VIEW));
     render(<CheckoutClient sessionId="s1" locale="es" />);
 
-    expect(await screen.findByTestId('amount')).toHaveTextContent('50.000');
+    expect(await screen.findByTestId('amount')).toHaveTextContent('$ 500,00');
     expect(screen.getByTestId('status')).toHaveTextContent('Pago pendiente');
 
     // El secreto viaja en el header hacia el route handler.
