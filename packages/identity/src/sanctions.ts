@@ -490,6 +490,21 @@ const toRescreened = (r: RescreenRow): RescreenedMerchant => ({
 
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
 
+const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
+
+/**
+ * Texto de un CSV de OFAC: UTF-8 estricto si el archivo es UTF-8 válido (sin el
+ * BOM), si no latin1. Una secuencia UTF-8 válida con bytes altos es
+ * prácticamente imposible en un archivo latin1 real, así que no hay ambigüedad.
+ */
+export function decodeOfacCsv(b: Buffer): string {
+  try {
+    return UTF8_STRICT.decode(b);
+  } catch {
+    return b.toString('latin1');
+  }
+}
+
 export class SanctionsScreeningAdmin {
   constructor(private readonly adminPool: Pool) {}
 
@@ -514,11 +529,13 @@ export class SanctionsScreeningAdmin {
     dryRun?: boolean;
   }): Promise<SanctionsImportResult> {
     const input = ImportInput.parse(raw);
-    // latin1: los CSV de OFAC son ASCII/Windows-1252; un byte raro no debe
-    // tumbar la carga (el nombre se normaliza a ASCII en el motor).
+    // UTF-8 si el archivo lo es (ASCII puro incluido); si no, latin1 (Windows-1252
+    // de OFAC): un byte raro no debe tumbar la carga. Decodificar a ciegas como
+    // latin1 un archivo UTF-8 convertía «PETRÓLEOS» en «PETRÃ\x93LEOS» y la
+    // entrada dejaba de coincidir sin ningún error (fallo ABIERTO).
     const parsed = parseOfacSdnCsv(
-      input.sdnCsv.toString('latin1'),
-      input.altCsv?.toString('latin1')
+      decodeOfacCsv(input.sdnCsv),
+      input.altCsv ? decodeOfacCsv(input.altCsv) : undefined
     );
     if (parsed.parties < input.minParties) {
       throw new SanctionsListTooSmallError(parsed.parties, input.minParties);

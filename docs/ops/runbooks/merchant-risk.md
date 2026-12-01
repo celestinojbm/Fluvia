@@ -185,6 +185,7 @@ Las funciones de sanciones y el pool admin necesitan un dueño que **se salte RL
 - **Solo la SDN.** No se cargan otras listas de OFAC (non-SDN) ni la ONU o la UE.
 - **La carga es manual.** No hay job diario ni alerta de lista vieja. Se carga cada vez que OFAC publique un cambio.
 - **Falsos positivos esperables.** Medido con la SDN real (17.717 partes, 37.709 nombres cargados): 1.277 nombres quedan en una sola palabra comparable, y hay alias de personas en dos palabras muy comunes (`DIAZ, Francisco`, `MORENO, Daniel`, `RODRIGUEZ, Antonio`). Un comercio con nombre de persona («Francisco Díaz Repuestos») o con una de esas palabras se congela y va a revisión. Por eso congela y no rechaza, y por eso el `--dry-run` y `--max-freezes`.
+- **Plegado Unicode antes de comparar (solo #90).** Ancho completo (`ＣＯＮＶＩＡＳＡ`), diacríticos fuera del español (`ş`, `ł`, `ø`, `ß`) y homoglifos cirílicos/griegos comunes (`і`, `а`, `о`…) se pliegan a su letra latina (`fluvia_sanctions_fold`, 0071). No es la tabla completa de *confusables* de Unicode. La lista curada de #92 (0069) **no** tiene este plegado todavía.
 - **Nombres sin letras latinas no se comparan.** «Газпром» o un nombre en árabe quedan sin palabras comparables y no coinciden con nada (lo mismo que la lista de #92).
 - **Ventana de carrera.** Un alta que se confirma mientras corre una carga se compara con la lista anterior. La atrapa la siguiente carga o un `sanctions-rescreen`.
 

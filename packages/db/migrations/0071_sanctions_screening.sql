@@ -52,6 +52,35 @@
 -- ----------------------------------------------------------------------------
 -- 1. Tokens de comparación
 -- ----------------------------------------------------------------------------
+-- Plegado previo: el comercio ELIGE su nombre, y la normalización de #92 solo
+-- conoce las tildes del español y borra el resto de letras. Sin esto bastaba
+-- escribir «ＣＯＮＶＩＡＳＡ» (ancho completo), «Conviaşa», «Petrołeos» o una
+-- «і» cirílica idéntica a la latina para no coincidir con la entrada SDN.
+--   * NFKD + quitar marcas combinantes: ancho completo, círculos, ligaduras de
+--     compatibilidad y cualquier letra con diacrítico pasan a su base latina;
+--   * ł ø đ ħ ı ß æ œ þ ð (sin descomposición Unicode) a mano;
+--   * homoglifos cirílicos y griegos en minúscula que son visualmente una letra
+--     latina. No es la tabla completa de «confusables» de Unicode: cubre los que
+--     sirven para escribir un nombre latino con apariencia idéntica.
+-- Efecto colateral aceptado: un nombre íntegramente cirílico deja fragmentos
+-- latinos sueltos; como mucho congela para revisión (falso positivo), nunca deja
+-- pasar. Solo afecta a la comparación de sanciones, no a #92 (0069).
+CREATE OR REPLACE FUNCTION fluvia_sanctions_fold(p_name TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SET search_path = public
+AS $$
+  SELECT replace(replace(replace(replace(replace(replace(
+    translate(
+      regexp_replace(normalize(lower(coalesce(p_name, '')), NFKD), '[\u0300-\u036f]', '', 'g'),
+      'łøđħıŀſаеорсухіјѕкмтнвԁһԛԝαεορτνκιυχ',
+      'lodhilsaeopcyxijskmtnbdhqwaeoptvkiux'
+    ),
+    'ß', 'ss'), 'æ', 'ae'), 'œ', 'oe'), 'þ', 'th'), 'ð', 'd'), 'ĳ', 'ij')
+$$;
+
 -- Misma normalización que #92 (fluvia_normalize_merchant_name), partida en
 -- palabras, sin repetidas y sin artículos ni formas societarias: "BANCO X, S.A."
 -- debe coincidir con "Banco X" y "X C.A." con "X". Se ordena para que el
@@ -64,7 +93,7 @@ PARALLEL SAFE
 SET search_path = public
 AS $$
   SELECT coalesce(array_agg(DISTINCT t ORDER BY t), '{}'::text[])
-  FROM unnest(string_to_array(fluvia_normalize_merchant_name(p_name), ' ')) AS t
+  FROM unnest(string_to_array(fluvia_normalize_merchant_name(fluvia_sanctions_fold(p_name)), ' ')) AS t
   WHERE t <> ''
     AND t <> ALL (ARRAY[
       -- artículos y conectores (es/en)

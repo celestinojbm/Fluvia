@@ -249,6 +249,49 @@ describe('alta de comercios contra la lista', () => {
     expect(m.status).toBe('frozen');
   });
 
+  // El comercio elige su propio nombre: letras de ancho completo, tildes fuera de
+  // la tabla de 0069 o una letra cirílica idéntica a la latina no deben bastar
+  // para esquivar la lista.
+  it.each([
+    ['ancho completo', 'ＣＯＮＶＩＡＳＡ'],
+    ['cedilla (ş)', 'Conviaşa'],
+    ['i cirílica (і, U+0456)', 'Convіasa'],
+    ['a cirílica (а, U+0430)', 'Conviаsa'],
+  ])('un nombre con %s no esquiva la coincidencia', async (_label, variant) => {
+    const w = word();
+    await importList([{ name: `CONVIASA ${w.toUpperCase()}` }]);
+    const { m } = await newMerchant(`${variant} ${w} Tours`);
+    expect(m.status).toBe('frozen');
+  });
+
+  it('ł, ø y ß se pliegan a su letra latina', async () => {
+    const w = word();
+    await importList([{ name: `PETROLEOS OSTERSUND STRASSE ${w.toUpperCase()}` }]);
+    const { m } = await newMerchant(`Petrołeos Østersund Straße ${w}`);
+    expect(m.status).toBe('frozen');
+  });
+
+  it('un CSV en UTF-8 con tildes coincide (no se decodifica a ciegas como latin1)', async () => {
+    const w = word();
+    const ref = String(refSeq++);
+    const sdn = `${ref},"PETRÓLEOS ${w.toUpperCase()}, S.A.",-0- ,"VENEZUELA-EO13850",-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- \r\n`;
+    await sanctions.importOfacSdn({
+      sdnCsv: Buffer.from(sdn, 'utf8'),
+      publishedOn: '2026-11-28',
+      actorId: OPS,
+      reason: 'utf8',
+      minParties: 1,
+      allowShrink: true,
+    });
+    const listed = await ctx.admin.query<{ name: string }>(
+      `SELECT name FROM sanctions_list_entries WHERE source_ref = $1`,
+      [ref]
+    );
+    expect(listed.rows[0]!.name).toBe(`PETRÓLEOS ${w.toUpperCase()}, S.A.`);
+    const { m } = await newMerchant(`Petróleos ${w}`);
+    expect(m.status).toBe('frozen');
+  });
+
   it('coincide por un alias y registra el alias que coincidió', async () => {
     const [a, b] = [word(), word()];
     await importList([

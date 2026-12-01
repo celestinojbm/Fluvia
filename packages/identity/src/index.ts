@@ -99,6 +99,7 @@ export {
 export {
   SanctionsScreeningAdmin,
   parseOfacSdnCsv,
+  decodeOfacCsv,
   parseCsv,
   OfacCsvFormatError,
   SanctionsListTooSmallError,
