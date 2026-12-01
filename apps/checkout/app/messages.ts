@@ -69,17 +69,42 @@ export const MESSAGES: Record<Locale, Messages> = {
   },
 };
 
-const MINOR_UNIT_CURRENCIES = new Set(['COP', 'JPY', 'CLP']); // exponente 0
+/**
+ * Exponente ISO-4217 por moneda — espejo EXACTO de `CURRENCIES` en
+ * `@fluvia/money` (la fuente de verdad del motor). El test de paridad
+ * `currency-exponents.test.ts` falla si ambos divergen. COP usa exponente 2:
+ * `amount` 100000 = $ 1.000,00, igual que lo contabiliza el ledger.
+ */
+export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = {
+  USD: 2,
+  EUR: 2,
+  GBP: 2,
+  MXN: 2,
+  BRL: 2,
+  COP: 2,
+  ARS: 2,
+  PEN: 2,
+  CLP: 0,
+  JPY: 0,
+};
+
+/** Moneda desconocida → 2 decimales (comportamiento previo del UI). */
+export function currencyExponent(currency: string): number {
+  return Object.prototype.hasOwnProperty.call(CURRENCY_EXPONENTS, currency)
+    ? (CURRENCY_EXPONENTS[currency] as number)
+    : 2;
+}
 
 /** Formatea unidades menores según la moneda y el locale. */
 export function formatAmount(amountMinor: number, currency: string, locale: Locale): string {
-  const zeroExponent = MINOR_UNIT_CURRENCIES.has(currency);
-  const value = zeroExponent ? amountMinor : amountMinor / 100;
+  const exponent = currencyExponent(currency);
+  const value = amountMinor / 10 ** exponent;
   try {
     return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'es-CO', {
       style: 'currency',
       currency,
-      minimumFractionDigits: zeroExponent ? 0 : 2,
+      minimumFractionDigits: exponent,
+      maximumFractionDigits: exponent,
     }).format(value);
   } catch {
     return `${value} ${currency}`;

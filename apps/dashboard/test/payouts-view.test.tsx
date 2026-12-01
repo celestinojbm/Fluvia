@@ -39,7 +39,7 @@ describe('PayoutsList', () => {
     );
     const link = screen.getByRole('link', { name: /po_abcd/ });
     expect(link.getAttribute('href')).toBe('/o/o1/payouts/po_abcdef123456');
-    expect(screen.getByText('$ 40.000')).toBeInTheDocument();
+    expect(screen.getByText('$ 400,00')).toBeInTheDocument();
     expect(screen.getByText('paid')).toBeInTheDocument();
 
     rerender(<PayoutsList payouts={[]} orgId="o1" locale="es" signOutHref="/logout" />);
@@ -53,7 +53,7 @@ describe('PayoutsDetail', () => {
       <PayoutsDetail payout={PAID} orgId="o1" locale="es" signOutHref="/logout" />
     );
     expect(screen.getByText('po_abcdef123456')).toBeInTheDocument();
-    expect(screen.getAllByText('$ 40.000').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('$ 400,00').length).toBeGreaterThanOrEqual(1);
     // paid => sin la pista de indeterminado.
     expect(screen.queryByText(/fondos retenidos en tránsito/)).not.toBeInTheDocument();
 

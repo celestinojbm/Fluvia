@@ -151,7 +151,7 @@ describe('CaseDetail — visibilidad de acciones por rol/estado', () => {
       />
     );
     const table = screen.getByRole('table');
-    expect(within(table).getByText('$ 9.000')).toBeInTheDocument();
+    expect(within(table).getByText('$ 90,00')).toBeInTheDocument();
   });
 
   it('has no structural accessibility violations (axe)', async () => {
