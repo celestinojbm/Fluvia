@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withTenantTransaction } from '@fluvia/db';
 import { createTestContext, type TestContext } from '@fluvia/db/testing';
 import { CurrencyMismatchError, ExchangeRate, Money } from '@fluvia/money';
-import { PaymentIntentService } from '../src/index.js';
+import { PaymentIntentService, SettlementAmountOutOfRangeError } from '../src/index.js';
 
 /**
  * Issue #84 — base multimoneda: un intent pactado en USD que se liquida en VES
@@ -128,6 +128,51 @@ describe('PaymentIntentService — liquidación en otra moneda (#84)', () => {
       [orgA]
     );
     expect(after.rows[0]!.n).toBe(before.rows[0]!.n);
+  });
+
+  it('rechaza, sin escribir nada, una liquidación que redondea a 0 o no cabe en BIGINT', async () => {
+    const count = async () =>
+      (
+        await ctx.admin.query<{ n: string }>(
+          `SELECT count(*)::text AS n FROM payment_intents WHERE tenant_id = $1`,
+          [orgA]
+        )
+      ).rows[0]!.n;
+    const before = await count();
+    // 0.10 Bs × 0.027 = 0.0027 USD → 0 centavos: se cobraría algo y se liquidaría nada.
+    const vesUsd = ExchangeRate.of({
+      base: 'VES',
+      quote: 'USD',
+      rate: '0.027',
+      source: 'bcv',
+      asOf: AS_OF,
+    });
+    const zero = service.create({
+      tenantId: orgA,
+      merchantId: merchantA,
+      amount: Money.of(10, 'VES'),
+      settlementRate: vesUsd,
+    });
+    await expect(zero).rejects.toBeInstanceOf(SettlementAmountOutOfRangeError);
+    // El mínimo que sí liquida (0.19 Bs → 0.00513 USD → 1 centavo) pasa.
+    const ok = await service.create({
+      tenantId: orgA,
+      merchantId: merchantA,
+      amount: Money.of(19, 'VES'),
+      settlementRate: vesUsd,
+    });
+    expect(ok.settlement).toMatchObject({ amount: '1', currency: 'USD' });
+
+    // 9e17 centavos USD × 36.5812 desborda BIGINT en settlement_amount.
+    await expect(
+      service.create({
+        tenantId: orgA,
+        merchantId: merchantA,
+        amount: Money.of(900_000_000_000_000_000n, 'USD'),
+        settlementRate: bcv('36.5812'),
+      })
+    ).rejects.toBeInstanceOf(SettlementAmountOutOfRangeError);
+    expect(Number(await count())).toBe(Number(before) + 1);
   });
 
   it('las transiciones de estado conservan la tasa (el trigger solo salta si cambia)', async () => {

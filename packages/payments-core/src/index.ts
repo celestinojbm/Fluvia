@@ -36,6 +36,7 @@ export {
   PaymentsCoreError,
   RefundAmountExceedsRemainingError,
   RefundNotFoundError,
+  SettlementAmountOutOfRangeError,
 } from './errors.js';
 export {
   PaymentLinkService,

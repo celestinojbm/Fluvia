@@ -7,7 +7,14 @@ export interface TxClient {
 import { buildEnvelope } from '@fluvia/events';
 import { CurrencyMismatchError, type ExchangeRate, type Money } from '@fluvia/money';
 import { INTENT_TRANSITIONS, canTransition, type IntentStatus } from './fsm.js';
-import { InvalidStateTransitionError, PaymentIntentNotFoundError } from './errors.js';
+import {
+  InvalidStateTransitionError,
+  PaymentIntentNotFoundError,
+  SettlementAmountOutOfRangeError,
+} from './errors.js';
+
+/** Máximo de `settlement_amount BIGINT` (0073). */
+const MAX_BIGINT = 9_223_372_036_854_775_807n;
 
 /**
  * Servicio de transiciones de payment intents (F3-01).
@@ -150,6 +157,9 @@ export class PaymentIntentService {
         throw new CurrencyMismatchError(rate.base, input.amount.currency);
       }
       const settlement = rate ? rate.convert(input.amount) : null;
+      if (settlement && (settlement.amount <= 0n || settlement.amount > MAX_BIGINT)) {
+        throw new SettlementAmountOutOfRangeError(settlement.amount, settlement.currency);
+      }
       const res = await c.query<IntentRow>(
         `INSERT INTO payment_intents
            (tenant_id, merchant_id, amount, currency, description, capture_method, metadata, status,
