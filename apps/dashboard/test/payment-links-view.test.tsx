@@ -34,7 +34,7 @@ describe('PaymentLinksList', () => {
     );
     const link = screen.getByRole('link', { name: /pl_abcd/ });
     expect(link.getAttribute('href')).toBe('/o/o1/payment-links/pl_abcdef123456');
-    expect(screen.getByText('$ 25.000')).toBeInTheDocument();
+    expect(screen.getByText('$ 250,00')).toBeInTheDocument();
     expect(screen.getByText('active')).toBeInTheDocument();
 
     rerender(<PaymentLinksList links={[]} orgId="o1" locale="es" signOutHref="/logout" />);
