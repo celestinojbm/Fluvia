@@ -14,13 +14,22 @@ Estado: Activo · Migración `0069_merchant_state_block_and_freeze.sql` · CLI `
 | Pendiente de declaración o revisión | `merchants.affiliation_declaration_status` | Columna generada: `pending_review` si `state_affiliation IS NULL`, `declared` si ya hay valor. Consultable (`WHERE affiliation_declaration_status = 'pending_review'`). **No congela ni suspende.** | — (flag de triage; Legal decide después del deploy) |
 | Lista de nombres | `merchant_name_denylist` | Alta o renombrado cuyo nombre normalizado (sin tildes ni signos, siglas juntas: `P.D.V.S.A.` → `pdvsa`) contiene un patrón activo **por palabras completas** → `FV452` | `403 merchant_onboarding_blocked` |
 | Congelación | `merchants.status = 'frozen'` | Sin `payment_intents`, `payment_attempts` ni `payouts` nuevos, y sin **emitir** payouts `requested` (`FV453`). Un payout pedido antes falla con `failure_code = merchant_frozen` (no queda atascado para el redriver) | `403 merchant_frozen` |
-| Columnas protegidas | trigger `merchants_state_guard` | Los roles `fluvia_*` no pueden cambiar `status`, `state_affiliation`, `country` ni `tenant_id` (`42501`): un comercio no se descongela ni se "muda" de país solo | — |
+| Columnas protegidas | trigger `merchants_protected_columns_guard` (0074) | Solo un rol con los privilegios del **dueño** de `merchants` (el pool admin/de migraciones o un superusuario) puede cambiar `status`, `state_affiliation`, `country` ni `tenant_id`. Cualquier otro rol recibe `42501`, se llame como se llame: un comercio no se descongela ni se "muda" de país solo. Ver la sección «Columnas protegidas: aprovisionamiento en cloud» | — |
 
 **No se corta**, a propósito (igual que el kill switch de #91): lo ya en vuelo (webhooks, conciliación, fase 2 de un attempt ya enviado) y los **refunds** — devolver el dinero es la salida ordenada.
 
 La API no dice **cuál** regla bloqueó ni el patrón: puede ser sensible (sanciones).
 
 La declaración la exige `POST /v1/organizations/:orgId/merchants` y `…/onboarding/merchant` (campo `stateAffiliation`, sin valor por defecto) y queda en la auditoría `merchant.created` como evidencia.
+
+## Columnas protegidas: aprovisionamiento en cloud (0074)
+
+El guard de columnas protegidas decide por **privilegio**, no por nombre de login. Hasta 0074 solo reconocía los logins llamados exactamente `fluvia_app`, `fluvia_worker`, etc. Un login con otro nombre que heredaba de `fluvia_app` (p. ej. `fluvia_app_prod`, o uno por servicio) podía descongelar su comercio o sacarlo de VE. Consecuencias al desplegar:
+
+- Los logins de runtime pueden llamarse como sea y heredar de `fluvia_app`: siguen bloqueados.
+- El login de `ADMIN_DATABASE_URL` tiene que ser el **dueño** de las tablas o heredar sus privilegios (`GRANT <dueño> TO <login_admin>`, con `INHERIT`). Si no, `freeze`/`unfreeze` y cualquier cambio de país fallan con `42501 FLUVIA_MERCHANT_PROTECTED`. Comprobación: `SELECT pg_has_role(current_user, relowner, 'USAGE') FROM pg_class WHERE oid = 'merchants'::regclass;` con ese login debe dar `true`.
+- Ningún rol de runtime debe heredar del dueño: tendría DDL sobre las tablas y podría desactivar el trigger. Un meta-test lo comprueba para los seis roles `fluvia_*`.
+- `SET ROLE fluvia_app` desde el login admin escribe **como runtime** y queda bloqueado. Es lo correcto.
 
 ## Comandos (plano de plataforma)
 
