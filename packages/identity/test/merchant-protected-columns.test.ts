@@ -53,15 +53,22 @@ function protectedWrites(merchantId: string, otherTenant: string) {
   ] as const;
 }
 
-/** Comercio VE congelado por la plataforma: el escenario que hay que defender. */
+/**
+ * Comercio VE congelado por la plataforma: el escenario que hay que defender.
+ *
+ * Se da de alta en CO y la plataforma lo pasa a VE (un comercio VE «legado»):
+ * con #115 (0072) el alta VE exige RIF y el schema es `.strict()`, así que un
+ * alta VE directa no sirve con y sin #115 a la vez. Este camino sí.
+ */
 async function frozenVeMerchant() {
   const org = await ctx.createTenant();
   const other = await ctx.createTenant();
   const m = await service.createMerchant(org, {
     name: `Protegido ${uniq()}`,
-    country: 'VE',
+    country: 'CO',
     stateAffiliation: 'none',
   });
+  await ctx.admin.query(`UPDATE merchants SET country = 'VE' WHERE id = $1`, [m.id]);
   await admin.freeze({ merchantId: m.id, reason: 'Revisión de sanciones', actorId: OPS });
   return { org, other, m };
 }
