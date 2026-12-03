@@ -12,3 +12,5 @@ overrides:
   # >=7.3.7 (no ^7.3.7): el selector también reescribe el rango de vitest (^6||^7||^8);
   # con ^7.3.7 excluía vite 8 (peer de @vitejs/plugin-react 6). Sigue vetando <7.3.7.
   vite@>=7 <7.3.7: '>=7.3.7'
+  # GHSA-ghv9-86vm-4v8m (critical): inyección de comandos en Windows. Transitiva de eslint.
+  cross-spawn@>=7 <7.1.0: ^7.1.0
