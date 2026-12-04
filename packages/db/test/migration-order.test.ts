@@ -51,6 +51,13 @@ const REVIEWED_REDEFINITIONS: Record<string, string[]> = {
     '0069_merchant_state_block_and_freeze.sql',
     '0074_merchant_protected_columns_by_privilege.sql',
   ],
+  // 0075 añade `tax_id` (el RIF de #115) a las columnas protegidas. Compara por
+  // nombre sobre jsonb, así que da el mismo resultado se aplique antes o
+  // después de 0072.
+  'function fluvia_merchant_protected_columns_guard': [
+    '0074_merchant_protected_columns_by_privilege.sql',
+    '0075_merchant_tax_id_protected_by_privilege.sql',
+  ],
 };
 
 const IDENT = '(?:[a-z_][a-z0-9_]*\\.)?([a-z_][a-z0-9_]*)';
@@ -128,10 +135,11 @@ describe('orden de migraciones: redefiniciones (riesgo de aplicar fuera de orden
     expect(stale).toEqual([]);
   });
 
-  it('el parser ve los objetos de 0074 (el candado no es ciego)', () => {
+  it('el parser ve los objetos de 0074 y 0075 (el candado no es ciego)', () => {
     const actual = definitionsByObject();
     expect(actual.get('function fluvia_merchant_protected_columns_guard')).toEqual([
       '0074_merchant_protected_columns_by_privilege.sql',
+      '0075_merchant_tax_id_protected_by_privilege.sql',
     ]);
     expect(actual.get('trigger merchants_protected_columns_guard on merchants')).toEqual([
       '0074_merchant_protected_columns_by_privilege.sql',
@@ -139,5 +147,11 @@ describe('orden de migraciones: redefiniciones (riesgo de aplicar fuera de orden
     expect(actual.get('trigger merchants_state_guard on merchants')).toEqual([
       '0069_merchant_state_block_and_freeze.sql',
     ]);
+  });
+
+  it('0075 no redefine el guard del RIF de 0072 (#115): depender de su orden reabriría el hueco', () => {
+    const actual = definitionsByObject();
+    const taxIdGuard = actual.get('function fluvia_merchant_tax_id_guard') ?? [];
+    expect(taxIdGuard).not.toContain('0075_merchant_tax_id_protected_by_privilege.sql');
   });
 });
