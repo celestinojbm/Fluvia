@@ -293,3 +293,166 @@ describe('0074: meta-tests', () => {
     expect(res.rows[0]?.src).not.toMatch(/session_user/);
   });
 });
+
+/**
+ * 0075 — el RIF (`tax_id`, #86/#115) por PRIVILEGIO, no por nombre de login.
+ *
+ * El guard del RIF de 0072 decide quién es runtime con
+ * `session_user IN ('fluvia_app', …)`, el mismo hueco que 0074 cerró para las
+ * otras cuatro columnas. Estos tests corren con y sin #115. Sin 0072, la columna
+ * se añade DENTRO de la transacción y se revierte con ella: el guard de 0075
+ * compara por nombre sobre jsonb y no depende de que exista. Los RIF son válidos
+ * (dígito verificador correcto) para que el CHECK de 0072 no se meta en medio.
+ */
+const RIF = 'J000029610'; // J-00002961-0
+const OTHER_RIF = 'J070133805'; // J-07013380-5
+
+/**
+ * Como `asRole`, pero antes (como admin) asegura la columna `tax_id` y le pone
+ * `RIF` al comercio. Devuelve también si la columna fue simulada.
+ */
+async function asRoleWithRif<T>(
+  merchantId: string,
+  setup: (role: string) => string[],
+  tenantId: string,
+  fn: (c: pg.PoolClient) => Promise<T>
+): Promise<{ result: T; simulated: boolean }> {
+  const role = `mpc_${uniq()}`;
+  const client = await ctx.admin.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`SET LOCAL lock_timeout = '15s'`);
+    const col = await client.query(
+      `SELECT 1 FROM pg_attribute
+       WHERE attrelid = 'merchants'::regclass AND attname = 'tax_id' AND NOT attisdropped`
+    );
+    const simulated = col.rowCount === 0;
+    // Sin #115: misma columna que crea 0072, sin su CHECK ni su trigger.
+    if (simulated) await client.query(`ALTER TABLE merchants ADD COLUMN tax_id TEXT`);
+    await client.query(`UPDATE merchants SET tax_id = $2 WHERE id = $1`, [merchantId, RIF]);
+    for (const sql of setup(role)) await client.query(sql);
+    await client.query(`SET LOCAL ROLE ${role}`);
+    await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+    return { result: await fn(client), simulated };
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+}
+
+/** Las dos escrituras del RIF que solo le tocan a la plataforma. */
+function rifWrites(merchantId: string) {
+  return [
+    ['cambiar el RIF', `UPDATE merchants SET tax_id = $2 WHERE id = $1`, [merchantId, OTHER_RIF]],
+    ['quitar el RIF', `UPDATE merchants SET tax_id = NULL WHERE id = $1`, [merchantId]],
+  ] as unknown as ReturnType<typeof protectedWrites>;
+}
+
+const RIF_DENIED = { 'cambiar el RIF': '42501', 'quitar el RIF': '42501' };
+
+describe('0075: el RIF del comercio también se decide por privilegio', () => {
+  it('rol que hereda de fluvia_app desde otro login (0072 lo dejaba pasar): 42501; renombrar sí puede', async () => {
+    const { org, m } = await frozenVeMerchant();
+    const { result } = await asRoleWithRif(
+      m.id,
+      (r) => [`CREATE ROLE ${r} NOLOGIN IN ROLE fluvia_app`],
+      org,
+      async (c) => {
+        // session_user es el login admin, no un `fluvia_*`: el caso que
+        // `session_user IN (…)` de 0072 no ve.
+        const who = await c.query<{ s: string; cu: string }>(
+          `SELECT session_user AS s, current_user AS cu`
+        );
+        expect(who.rows[0]?.s).not.toMatch(/^fluvia_/);
+        const out = await outcomes(c, rifWrites(m.id));
+        const renamed = await c.query<{ name: string; tax_id: string }>(
+          `UPDATE merchants SET name = name || ' Bis' WHERE id = $1 RETURNING name, tax_id`,
+          [m.id]
+        );
+        return { out, renamed: renamed.rows[0] };
+      }
+    );
+    expect(result.out).toEqual(RIF_DENIED);
+    expect(result.renamed).toEqual({ name: `${m.name} Bis`, tax_id: RIF });
+  });
+
+  it('SET ROLE fluvia_app desde el login admin: 42501 en el RIF', async () => {
+    const { org, m } = await frozenVeMerchant();
+    const { result } = await asRoleWithRif(
+      m.id,
+      (r) => [`CREATE ROLE ${r} NOLOGIN NOINHERIT IN ROLE fluvia_app`],
+      org,
+      async (c) => {
+        await c.query('SET LOCAL ROLE fluvia_app');
+        return outcomes(c, rifWrites(m.id));
+      }
+    );
+    expect(result).toEqual(RIF_DENIED);
+  });
+
+  it('falla CERRADO: un rol sin relación con fluvia_* pero con UPDATE directo no toca el RIF', async () => {
+    const { org, m } = await frozenVeMerchant();
+    const { result } = await asRoleWithRif(
+      m.id,
+      (r) => [`CREATE ROLE ${r} NOLOGIN`, `GRANT SELECT, UPDATE ON merchants TO ${r}`],
+      org,
+      (c) => outcomes(c, rifWrites(m.id))
+    );
+    expect(result).toEqual(RIF_DENIED);
+  });
+
+  it('un rol NO superusuario que hereda del dueño (admin en cloud) sí corrige el RIF', async () => {
+    const { org, m } = await frozenVeMerchant();
+    const owner = await ctx.admin.query<{ owner: string }>(
+      `SELECT relowner::regrole::text AS owner FROM pg_class WHERE oid = 'merchants'::regclass`
+    );
+    const { result } = await asRoleWithRif(
+      m.id,
+      (r) => [`CREATE ROLE ${r} NOLOGIN`, `GRANT ${owner.rows[0]!.owner} TO ${r}`],
+      org,
+      async (c) => {
+        const rolsuper = await c.query<{ s: boolean }>(
+          `SELECT rolsuper AS s FROM pg_roles WHERE rolname = current_user`
+        );
+        expect(rolsuper.rows[0]?.s).toBe(false);
+        const res = await c.query<{ tax_id: string }>(
+          `UPDATE merchants SET tax_id = $2 WHERE id = $1 RETURNING tax_id`,
+          [m.id, OTHER_RIF]
+        );
+        return res.rows[0]?.tax_id;
+      }
+    );
+    expect(result).toBe(OTHER_RIF);
+  });
+
+  it('sin la columna tax_id (antes de 0072) el guard no confunde la ausencia con un cambio', async () => {
+    const col = await ctx.admin.query(
+      `SELECT 1 FROM pg_attribute
+       WHERE attrelid = 'merchants'::regclass AND attname = 'tax_id' AND NOT attisdropped`
+    );
+    // Con #115 fusionada la columna existe y este caso ya no aplica.
+    if (col.rowCount !== 0) return;
+    const { org, m } = await frozenVeMerchant();
+    const res = await asRole(
+      (r) => [`CREATE ROLE ${r} NOLOGIN IN ROLE fluvia_app`],
+      org,
+      (c) =>
+        c.query<{ status: string }>(
+          `UPDATE merchants SET name = name || ' Ter' WHERE id = $1 RETURNING status`,
+          [m.id]
+        )
+    );
+    expect(res.rows[0]?.status).toBe('frozen');
+  });
+
+  it('meta: el guard protege tax_id por nombre de columna (jsonb), no con NEW.tax_id', async () => {
+    const res = await ctx.admin.query<{ src: string }>(
+      `SELECT prosrc AS src FROM pg_proc WHERE oid = 'fluvia_merchant_protected_columns_guard()'::regprocedure`
+    );
+    const src = res.rows[0]!.src;
+    expect(src).toMatch(/'tax_id'/);
+    expect(src).toMatch(/to_jsonb\(NEW\)/);
+    expect(src).not.toMatch(/NEW\.tax_id/);
+    expect(src).not.toMatch(/session_user/);
+  });
+});

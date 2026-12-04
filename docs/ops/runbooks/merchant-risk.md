@@ -33,6 +33,13 @@ El guard de columnas protegidas decide por **privilegio**, no por nombre de logi
 - Ningún rol de runtime debe heredar del dueño: tendría DDL sobre las tablas y podría desactivar el trigger. Un meta-test lo comprueba para los seis roles `fluvia_*`.
 - `SET ROLE fluvia_app` desde el login admin escribe **como runtime** y queda bloqueado. Es lo correcto.
 
+Columnas que protege `merchants_protected_columns_guard`, por migración (todas con `42501 FLUVIA_MERCHANT_PROTECTED` si el rol no tiene los privilegios del dueño):
+
+| Migración | Columnas | Qué cierra |
+| --- | --- | --- |
+| `0074_merchant_protected_columns_by_privilege.sql` | `status`, `state_affiliation`, `country`, `tenant_id` | La regla por nombre de login de 0069 (`session_user IN (…)`) |
+| `0075_merchant_tax_id_protected_by_privilege.sql` | `tax_id` (RIF, #86) | El mismo hueco en el guard del RIF de 0072 (#115): un login que hereda de `fluvia_app`, o `SET ROLE fluvia_app` desde otro login, podía cambiar o quitar el RIF (p. ej. pasar de `G` a `J` para esquivar `FV452`). Compara la columna por nombre, así que da igual que 0072 se aplique antes o después. Lo demás del RIF (obligatorio en el alta VE `FV455`, `CHECK` del dígito, `G` activo `FV452`) sigue en 0072 |
+
 ## Comandos (plano de plataforma)
 
 Corren con el pool **admin**. Toda escritura exige `--reason` y `--actor` (uuid del operador) y deja un `platform.operation` de riesgo alto en la misma transacción.
