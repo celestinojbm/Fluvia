@@ -22,6 +22,24 @@ La API no dice **cuál** regla bloqueó ni el patrón: puede ser sensible (sanci
 
 La declaración la exige `POST /v1/organizations/:orgId/merchants` y `…/onboarding/merchant` (campo `stateAffiliation`, sin valor por defecto) y queda en la auditoría `merchant.created` como evidencia.
 
+## Columnas protegidas: aprovisionamiento en cloud (0074)
+
+**Esta sección reemplaza la fila «Columnas protegidas» de la tabla de arriba**, que describe 0069. Desde 0074 esa regla la aplica el trigger `merchants_protected_columns_guard` (no `merchants_state_guard`) y bloquea a **cualquier** rol sin los privilegios del dueño de `merchants`, no solo a los `fluvia_*`: mismo `42501 FLUVIA_MERCHANT_PROTECTED`.
+
+El guard de columnas protegidas decide por **privilegio**, no por nombre de login. Hasta 0074 solo reconocía los logins llamados exactamente `fluvia_app`, `fluvia_worker`, etc. Un login con otro nombre que heredaba de `fluvia_app` (p. ej. `fluvia_app_prod`, o uno por servicio) podía descongelar su comercio o sacarlo de VE. Consecuencias al desplegar:
+
+- Los logins de runtime pueden llamarse como sea y heredar de `fluvia_app`: siguen bloqueados.
+- El login de `ADMIN_DATABASE_URL` tiene que ser el **dueño** de las tablas o heredar sus privilegios (`GRANT <dueño> TO <login_admin>`, con `INHERIT`). Si no, `freeze`/`unfreeze` y cualquier cambio de país fallan con `42501 FLUVIA_MERCHANT_PROTECTED`. Comprobación: `SELECT pg_has_role(current_user, relowner, 'USAGE') FROM pg_class WHERE oid = 'merchants'::regclass;` con ese login debe dar `true`.
+- Ningún rol de runtime debe heredar del dueño: tendría DDL sobre las tablas y podría desactivar el trigger. Un meta-test lo comprueba para los seis roles `fluvia_*`.
+- `SET ROLE fluvia_app` desde el login admin escribe **como runtime** y queda bloqueado. Es lo correcto.
+
+Columnas que protege `merchants_protected_columns_guard`, por migración (todas con `42501 FLUVIA_MERCHANT_PROTECTED` si el rol no tiene los privilegios del dueño):
+
+| Migración | Columnas | Qué cierra |
+| --- | --- | --- |
+| `0074_merchant_protected_columns_by_privilege.sql` | `status`, `state_affiliation`, `country`, `tenant_id` | La regla por nombre de login de 0069 (`session_user IN (…)`) |
+| `0075_merchant_tax_id_protected_by_privilege.sql` | `tax_id` (RIF, #86) | El mismo hueco en el guard del RIF de 0072 (#115): un login que hereda de `fluvia_app`, o `SET ROLE fluvia_app` desde otro login, podía cambiar o quitar el RIF (p. ej. pasar de `G` a `J` para esquivar `FV452`). Compara la columna por nombre, así que da igual que 0072 se aplique antes o después. Lo demás del RIF (obligatorio en el alta VE `FV455`, `CHECK` del dígito, `G` activo `FV452`) sigue en 0072 |
+
 ## Comandos (plano de plataforma)
 
 Corren con el pool **admin**. Toda escritura exige `--reason` y `--actor` (uuid del operador) y deja un `platform.operation` de riesgo alto en la misma transacción.
