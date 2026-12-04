@@ -2,7 +2,19 @@ packages:
   - 'packages/*'
   - 'apps/*'
 
-# Overrides también aquí: pnpm >=11 ya no lee "pnpm.overrides" de package.json.
+# Ajustes de pnpm. Desde pnpm 11, .npmrc solo se lee para auth/registry: lo que
+# antes estaba ahí (engine-strict, save-exact) se ignoraría en silencio.
+engineStrict: true
+saveExact: true
+
+# pnpm 11 falla (strictDepBuilds) ante scripts de build sin decisión explícita.
+# esbuild: su postinstall solo valida el binario de @esbuild/<plataforma>, que ya
+# llega como dependencia opcional; pnpm 10 nunca lo ejecutaba. Se mantiene así.
+allowBuilds:
+  esbuild: false
+
+# Única fuente de los overrides: pnpm >=11 ya no lee "pnpm.overrides" de
+# package.json (se migraron aquí; scripts/ci/pnpm-config.test.mjs lo vigila).
 overrides:
   postcss@8.4.31: ^8.5.10
   # GHSA-5gmw-xhrv-c9v3 y relacionados (critical, RCE vía prototype pollution) — transitiva de vitest
@@ -12,3 +24,6 @@ overrides:
   # >=7.3.7 (no ^7.3.7): el selector también reescribe el rango de vitest (^6||^7||^8);
   # con ^7.3.7 excluía vite 8 (peer de @vitejs/plugin-react 6). Sigue vetando <7.3.7.
   vite@>=7 <7.3.7: '>=7.3.7'
+  # GHSA-ghv9-86vm-4v8m (critical, inyección de comandos en Windows) — transitiva de eslint.
+  # ^7.1.2 y no 8.x: eslint pide ^7.0.6 y la 8 exige Node >=22.13 y path-key@4.
+  cross-spawn@>=7.0.0 <7.1.0: ^7.1.2
