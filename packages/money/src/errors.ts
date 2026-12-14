@@ -37,3 +37,9 @@ export class PrecisionError extends MoneyError {
     );
   }
 }
+
+export class InvalidExchangeRateError extends MoneyError {
+  constructor(detail: string) {
+    super(`Invalid exchange rate: ${detail}`);
+  }
+}

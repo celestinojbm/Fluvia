@@ -5,9 +5,16 @@ export interface TxClient {
   query: Pool['query'];
 }
 import { buildEnvelope } from '@fluvia/events';
-import type { Money } from '@fluvia/money';
+import { CurrencyMismatchError, type ExchangeRate, type Money } from '@fluvia/money';
 import { INTENT_TRANSITIONS, canTransition, type IntentStatus } from './fsm.js';
-import { InvalidStateTransitionError, PaymentIntentNotFoundError } from './errors.js';
+import {
+  InvalidStateTransitionError,
+  PaymentIntentNotFoundError,
+  SettlementAmountOutOfRangeError,
+} from './errors.js';
+
+/** Máximo de `settlement_amount BIGINT` (0073). */
+const MAX_BIGINT = 9_223_372_036_854_775_807n;
 
 /**
  * Servicio de transiciones de payment intents (F3-01).
@@ -28,6 +35,25 @@ export interface CreateIntentInput {
   description?: string;
   captureMethod?: 'automatic' | 'manual';
   metadata?: Record<string, string>;
+  /**
+   * Liquidación en OTRA moneda (issue #84): la tasa `amount.currency → quote`
+   * con su fuente y vigencia. El servicio calcula el monto de liquidación (un
+   * solo redondeo half-even) y lo guarda junto a la tasa en el mismo INSERT;
+   * el motor (0073) impide re-tasar el intent después. La tasa la provee el
+   * servidor (ingesta BCV, #83), jamás el payload de un cliente.
+   */
+  settlementRate?: ExchangeRate;
+}
+
+/** Liquidación en otra moneda fijada al crear el intent (0073). */
+export interface PaymentIntentSettlementDto {
+  /** Unidades menores en `currency`. */
+  amount: string;
+  currency: string;
+  /** Tasa decimal exacta (1 moneda del intent = fxRate `currency`). */
+  fxRate: string;
+  fxRateSource: string;
+  fxRateAsOf: string;
 }
 
 export interface PaymentIntentDto {
@@ -42,6 +68,8 @@ export interface PaymentIntentDto {
   amountRefunded: string;
   version: string;
   failureCode: string | null;
+  /** `null` si el intent se liquida en su propia moneda. */
+  settlement: PaymentIntentSettlementDto | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -63,13 +91,31 @@ interface IntentRow {
   amount_refunded: string;
   version: string;
   failure_code: string | null;
+  settlement_currency: string | null;
+  settlement_amount: string | null;
+  fx_rate: string | null;
+  fx_rate_source: string | null;
+  fx_rate_as_of: Date | null;
   created_at: Date;
   updated_at: Date;
 }
 
 const INTENT_COLUMNS = `id, tenant_id, merchant_id, amount::text, currency, status,
   capture_method, amount_captured::text, amount_refunded::text, version::text,
-  failure_code, created_at, updated_at`;
+  failure_code, settlement_currency, settlement_amount::text,
+  trim_scale(fx_rate)::text AS fx_rate, fx_rate_source, fx_rate_as_of,
+  created_at, updated_at`;
+
+function toSettlementDto(r: IntentRow): PaymentIntentSettlementDto | null {
+  if (r.settlement_currency === null) return null;
+  return {
+    amount: r.settlement_amount!,
+    currency: r.settlement_currency,
+    fxRate: r.fx_rate!,
+    fxRateSource: r.fx_rate_source!,
+    fxRateAsOf: r.fx_rate_as_of!.toISOString(),
+  };
+}
 
 function toDto(r: IntentRow): PaymentIntentDto {
   return {
@@ -84,6 +130,7 @@ function toDto(r: IntentRow): PaymentIntentDto {
     amountRefunded: r.amount_refunded,
     version: r.version,
     failureCode: r.failure_code,
+    settlement: toSettlementDto(r),
     createdAt: r.created_at.toISOString(),
     updatedAt: r.updated_at.toISOString(),
   };
@@ -105,10 +152,19 @@ export class PaymentIntentService {
    */
   async createIn(c: TxClient, input: CreateIntentInput): Promise<PaymentIntentDto> {
     {
+      const rate = input.settlementRate;
+      if (rate && rate.base !== input.amount.currency) {
+        throw new CurrencyMismatchError(rate.base, input.amount.currency);
+      }
+      const settlement = rate ? rate.convert(input.amount) : null;
+      if (settlement && (settlement.amount <= 0n || settlement.amount > MAX_BIGINT)) {
+        throw new SettlementAmountOutOfRangeError(settlement.amount, settlement.currency);
+      }
       const res = await c.query<IntentRow>(
         `INSERT INTO payment_intents
-           (tenant_id, merchant_id, amount, currency, description, capture_method, metadata, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'created')
+           (tenant_id, merchant_id, amount, currency, description, capture_method, metadata, status,
+            settlement_currency, settlement_amount, fx_rate, fx_rate_source, fx_rate_as_of)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'created', $8, $9, $10, $11, $12)
          RETURNING ${INTENT_COLUMNS}`,
         [
           input.tenantId,
@@ -118,6 +174,11 @@ export class PaymentIntentService {
           input.description ?? null,
           input.captureMethod ?? 'automatic',
           JSON.stringify(input.metadata ?? {}),
+          settlement?.currency ?? null,
+          settlement?.amount.toString() ?? null,
+          rate?.toDecimalString() ?? null,
+          rate?.source ?? null,
+          rate?.asOf ?? null,
         ]
       );
       const dto = toDto(res.rows[0]!);
