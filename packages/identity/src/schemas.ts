@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CURRENCY_CODES, type CurrencyCode } from '@fluvia/money';
+import { parseVeRif } from './ve-rif.js';
 
 /**
  * DTOs de entrada del dominio identity. Todos `.strict()`:
@@ -50,6 +51,24 @@ export type CreateOrganizationForUserInput = z.infer<typeof CreateOrganizationFo
 export const STATE_AFFILIATIONS = ['none', 'government', 'state_owned'] as const;
 export type StateAffiliation = (typeof STATE_AFFILIATIONS)[number];
 
+/**
+ * #86 — RIF del comercio venezolano. Se acepta como lo escribe la gente
+ * (`J-07013380-5`, `j 07013380 5`) y sale en forma canónica (`J070133805`),
+ * así que volver a parsear la salida da lo mismo (las rutas del API parsean y
+ * el servicio vuelve a parsear). El motor (0072) comprueba otra vez el dígito.
+ */
+const VeRifSchema = z
+  .string()
+  .max(20)
+  .transform((raw, ctx) => {
+    const rif = parseVeRif(raw);
+    if (rif === null) {
+      ctx.addIssue({ code: 'custom', message: 'taxId must be a valid Venezuelan RIF' });
+      return z.NEVER;
+    }
+    return rif;
+  });
+
 export const CreateMerchantSchema = z
   .object({
     name: z.string().trim().min(2).max(80),
@@ -59,8 +78,28 @@ export const CreateMerchantSchema = z
       .regex(/^[A-Z]{2}$/, 'country must be an ISO 3166-1 alpha-2 code')
       .default('CO'),
     defaultCurrency: z.enum(CURRENCY_CODES as [CurrencyCode, ...CurrencyCode[]]).default('COP'),
+    taxId: VeRifSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((m, ctx) => {
+    // Obligatorio para VE (el motor responde FV455 si alguien se salta esto);
+    // en otros países no hay validador todavía, así que no se guarda nada que
+    // no se pueda comprobar.
+    if (m.country === 'VE' && m.taxId === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['taxId'],
+        message: 'taxId (RIF) is required for VE merchants',
+      });
+    }
+    if (m.country !== 'VE' && m.taxId !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['taxId'],
+        message: 'taxId is only supported for VE merchants',
+      });
+    }
+  });
 
 export type CreateMerchantInput = z.input<typeof CreateMerchantSchema>;
 

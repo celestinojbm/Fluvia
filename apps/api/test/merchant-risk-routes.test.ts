@@ -212,3 +212,58 @@ describe('comercio congelado sobre HTTP (#92)', () => {
     expect(st.rows[0]!.status).toBe('created');
   });
 });
+
+describe('RIF del comercio VE sobre HTTP (#86)', () => {
+  const ve = { stateAffiliation: 'none', country: 'VE', defaultCurrency: 'USD' };
+
+  it.each([
+    ['sin RIF', {}],
+    ['dígito verificador incorrecto', { taxId: 'J-07013380-4' }],
+  ])('VE %s => 400 validation_error señalando taxId y sin filas', async (_label, extra) => {
+    const orgId = await createOrg();
+    const headers = await ownerSession(orgId);
+    const res = await app.inject({
+      method: 'POST',
+      url: `/v1/organizations/${orgId}/merchants`,
+      headers,
+      payload: { name: `Bodega ${randomUUID().slice(0, 6)}`, ...ve, ...extra },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe('validation_error');
+    expect(JSON.stringify(res.json().error.details)).toContain('taxId');
+    const rows = await adminPool.query('SELECT 1 FROM merchants WHERE tenant_id = $1', [orgId]);
+    expect(rows.rowCount).toBe(0);
+  });
+
+  it('VE con RIF => 201 y el recurso devuelve el RIF canónico', async () => {
+    const orgId = await createOrg();
+    const headers = await ownerSession(orgId);
+    const res = await app.inject({
+      method: 'POST',
+      url: `/v1/organizations/${orgId}/merchants`,
+      headers,
+      payload: { name: `Bodega ${randomUUID().slice(0, 6)}`, ...ve, taxId: 'j-7013380-5' },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ country: 'VE', taxId: 'J070133805' });
+  });
+
+  it.each(['merchants', 'onboarding/merchant'])(
+    'POST /%s con RIF G => 403 merchant_onboarding_blocked sin decir por qué',
+    async (path) => {
+      const orgId = await createOrg();
+      const headers = await ownerSession(orgId);
+      const res = await app.inject({
+        method: 'POST',
+        url: `/v1/organizations/${orgId}/${path}`,
+        headers,
+        payload: { name: `Ente ${randomUUID().slice(0, 6)}`, ...ve, taxId: 'G-20000303-0' },
+      });
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.code).toBe('merchant_onboarding_blocked');
+      expect(res.body.toLowerCase()).not.toMatch(/rif|government|fv452|g200003030/);
+      const rows = await adminPool.query('SELECT 1 FROM merchants WHERE tenant_id = $1', [orgId]);
+      expect(rows.rowCount).toBe(0);
+    }
+  );
+});

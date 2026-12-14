@@ -211,6 +211,44 @@ describe('resolveMerchantState (0 / 1 / 2+ merchants)', () => {
   });
 });
 
+describe('#86 — recuperación de un comercio VE con RIF', () => {
+  it('el resolutor conserva el RIF y el Paso 2 lo prellena; reintentar lo reenvía tal cual', async () => {
+    const ve: Merchant = {
+      ...merchant('Bodega'),
+      country: 'VE',
+      defaultCurrency: 'USD',
+      taxId: 'J070133805',
+    };
+    const { initialMerchant } = resolveMerchantState([ve]);
+    expect(initialMerchant).toEqual({
+      name: 'Bodega',
+      country: 'VE',
+      defaultCurrency: 'USD',
+      stateAffiliation: 'none',
+      taxId: 'J070133805',
+    });
+
+    const fetchFn = stubFetch(200, {
+      merchant: { id: 'm-Bodega', name: 'Bodega', country: 'VE', defaultCurrency: 'USD' },
+      chartReady: true,
+      replayed: true,
+    });
+    render(
+      <OnboardingWizard
+        locale="es"
+        navigate={vi.fn()}
+        initialOrganization={INITIAL_ORG}
+        initialMerchant={initialMerchant!}
+      />
+    );
+    expect(screen.getByLabelText('RIF del comercio')).toHaveValue('J070133805');
+    await userEvent.click(screen.getByRole('button', { name: /Finalizar|Reintentar/ }));
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(1));
+    const [, init] = fetchFn.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({ country: 'VE', taxId: 'J070133805' });
+  });
+});
+
 describe('OnboardingWizard — estados recuperados desde el servidor', () => {
   it('org owner + cero merchants => arranca en Paso 2 (sin exigir recordar name/slug), axe limpio', async () => {
     const { container } = render(

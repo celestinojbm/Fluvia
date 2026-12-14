@@ -15,6 +15,8 @@ Estado: Activo · Migración `0069_merchant_state_block_and_freeze.sql` · CLI `
 | Lista de nombres | `merchant_name_denylist` | Alta o renombrado cuyo nombre normalizado (sin tildes ni signos, siglas juntas: `P.D.V.S.A.` → `pdvsa`) contiene un patrón activo **por palabras completas** → `FV452` | `403 merchant_onboarding_blocked` |
 | Congelación | `merchants.status = 'frozen'` | Sin `payment_intents`, `payment_attempts` ni `payouts` nuevos, y sin **emitir** payouts `requested` (`FV453`). Un payout pedido antes falla con `failure_code = merchant_frozen` (no queda atascado para el redriver) | `403 merchant_frozen` |
 | Columnas protegidas | trigger `merchants_state_guard` | Los roles `fluvia_*` no pueden cambiar `status`, `state_affiliation`, `country` ni `tenant_id` (`42501`): un comercio no se descongela ni se "muda" de país solo | — |
+| RIF del comercio VE (#86) | `merchants.tax_id`, trigger `merchants_tax_id_guard` (0072) | Obligatorio en el **alta** de un comercio `VE` (`FV455`); dígito verificador comprobado por un `CHECK` (`23514`); solo en comercios `VE`. Los roles `fluvia_*` no pueden cambiarlo (`42501`) | `400 validation_error` (falta o no cuadra) |
+| RIF `G` (ente gubernamental) | trigger `merchants_tax_id_guard` | Un comercio con RIF `G` no puede estar **activo**: alta, reactivación o cambio de RIF fallan con `FV452`, **declare lo que declare** en `state_affiliation` | `403 merchant_onboarding_blocked` |
 
 **No se corta**, a propósito (igual que el kill switch de #91): lo ya en vuelo (webhooks, conciliación, fase 2 de un attempt ya enviado) y los **refunds** — devolver el dinero es la salida ordenada.
 
@@ -110,3 +112,35 @@ El worker corre `sweep_merchant_risk()` cada `MERCHANT_RISK_WATCHDOG_INTERVAL_MS
 ## Relación con el kill switch (#91, PR #104)
 
 El kill switch corta por país, comercio, organización o proveedor con su propia tabla y SQLSTATE (`FV451`); la congelación es el **estado del comercio**. Son independientes y los dos se aplican en el motor: para una contención inmediata por país usa el kill switch; para un comercio concreto que no debe operar, congélalo. La tabla de decisión completa está en [`kill-switch.md`](./kill-switch.md#kill-switch-o-congelación-cuál-usar).
+
+## RIF del comercio VE (#86, migración 0072)
+
+**Qué es.** `merchants.tax_id` guarda el RIF en forma canónica, sin separadores: `J070133805` es `J-07013380-5`. Letras aceptadas: `V`, `E`, `J`, `P`, `G`. La `C` (consejos comunales) se rechaza hasta verificar su peso en el dígito verificador. El API acepta el RIF como lo escribe la gente (`j-7013380-5`) y lo guarda canónico; el motor vuelve a comprobar el dígito.
+
+**Qué no es.** Un RIF bien formado **no está verificado**: puede no existir o ser de otra empresa. La verificación contra el SENIAT es KYB y depende del dictamen de Legal (#82). Tampoco es único: varias sucursales comparten RIF, y bloquear un RIF repetido entre organizaciones dejaría a un impostor «reservar» el RIF de un comercio legítimo.
+
+### Comercios VE legados sin RIF
+
+0072 no toca a los comercios `VE` creados antes: siguen cobrando sin RIF. Para listarlos:
+
+```sql
+SELECT id, tenant_id, name, status, created_at
+FROM merchants
+WHERE country = 'VE' AND tax_id IS NULL AND deleted_at IS NULL
+ORDER BY created_at;
+```
+
+Para ponerle el RIF hace falta el pool **admin** (el comercio no puede hacerlo con su rol). **Todavía no hay un comando auditado** como `merchant-risk declare`: el `UPDATE` a mano no deja `platform.operation`. Hasta que exista, registra el cambio (quién, por qué, qué evidencia) en el ticket de Legal antes de ejecutarlo:
+
+```sql
+UPDATE merchants SET tax_id = 'J070133805', updated_at = now() WHERE id = '<merchant>';
+```
+
+- Si el `CHECK` falla (`23514`), el RIF está mal escrito o no está en forma canónica (mayúscula, sin guiones, 10 caracteres).
+- Si falla con `FV452`, el RIF es `G`: es un ente de gobierno y el comercio no puede seguir activo. Congélalo (`merchant-risk freeze`) y escala a Legal.
+- Quitar el RIF de un comercio `VE` falla con `FV455`. Si hay que corregirlo, se reemplaza por el correcto.
+
+### Un cliente reporta `400` al dar de alta un comercio en Venezuela
+
+`error.details` señala `taxId`: falta el RIF o el dígito verificador no cuadra. Pedirle el RIF tal como aparece en su comprobante del SENIAT, con el último dígito.
+
