@@ -92,8 +92,11 @@ export function classify(expr) {
   return classifyToken(clean);
 }
 
+// `-r`: desde pnpm 11, `pnpm licenses list` en la raíz solo mira el proyecto raíz
+// (que no tiene dependencias de producción) y devuelve `{}`; sin `-r` el gate
+// pasaría en vacío. Con `-r` recorre todos los workspaces, como hacía pnpm 10.
 function licensesJson(prodOnly) {
-  const cmd = `pnpm licenses list ${prodOnly ? '--prod ' : ''}--json`;
+  const cmd = `pnpm -r licenses list ${prodOnly ? '--prod ' : ''}--json`;
   return { cmd, data: JSON.parse(execSync(cmd, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }) || '{}') };
 }
 
@@ -163,6 +166,15 @@ function renderRestricted(p) {
 console.log(`Licencias transitivas — PRODUCCIÓN: ${prodB.total} paquetes · árbol completo: ${allB.total}`);
 console.log(`  permitidas(prod): ${prodB.buckets.permitida.length}`);
 let failures = 0;
+// Falla cerrado ante una lista vacía: el monorepo SIEMPRE tiene dependencias de
+// producción (fastify, pg, next…). Cero paquetes significa que pnpm cambió su
+// salida o su alcance (pasó al subir a pnpm 11), no que todo esté en regla.
+if (prodB.total === 0 || allB.total === 0) {
+  failures += 1;
+  console.error(
+    `✗ La lista de licencias salió VACÍA (\`${prod.cmd}\` → ${prodB.total}, \`${all.cmd}\` → ${allB.total}): el gate no puede pasar sin datos.`
+  );
+}
 for (const tier of ['prohibida', 'desconocida']) {
   const hits = prodB.buckets[tier];
   if (hits.length) {

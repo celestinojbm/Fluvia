@@ -19,7 +19,9 @@ FROM node:22-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e7
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
 # Hornea el pnpm pineado (packageManager) en la capa base para que el runtime
 # (FROM base) NO tenga que descargarlo en el primer uso (sin red en runtime).
-RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
+# Debe coincidir con `packageManager` de package.json (lo vigila
+# scripts/ci/pnpm-config.test.mjs).
+RUN corepack enable && corepack prepare pnpm@11.29.0 --activate
 WORKDIR /app
 
 # ---- build: instala TODAS las deps (tsx corre en runtime, no se podan) y

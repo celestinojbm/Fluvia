@@ -173,17 +173,15 @@ jobs:
       - name: Install (reproducible)
         run: pnpm install --frozen-lockfile
 
-      # El registro npm retiró (HTTP 410) los endpoints legacy de audit que usa
-      # pnpm 10 (/-/npm/v1/security/audits/quick y /-/npm/v1/security/audits);
-      # pnpm 11 consulta el bulk advisory endpoint activo
-      # (/-/npm/v1/security/advisories/bulk). Se ejecuta pnpm 11 en versión
-      # EXACTA y aislada vía npm exec (reproducibilidad) SOLO para el audit; la
-      # instalación del proyecto sigue en pnpm 10.33.0 (packageManager).
-      # --pm-on-fail=ignore evita que pnpm 11 delegue en el pnpm 10.33.0 fijado
-      # por packageManager (volvería a los endpoints retirados). El gate no
-      # cambia: exit != 0 ante vulnerabilidades High/Critical.
+      - name: Configuración de pnpm (versión, overrides y ajustes que pnpm 11 sí lee)
+        run: node --test scripts/ci/pnpm-config.test.mjs
+
+      # pnpm (packageManager) es >=11.13.1: consulta el bulk advisory endpoint
+      # (/-/npm/v1/security/advisories/bulk). Los endpoints legacy de pnpm 10
+      # devuelven HTTP 410, por eso antes este paso corría un pnpm 11 aparte
+      # vía npm exec. El gate no cambia: exit != 0 ante High/Critical.
       - name: Dependency audit (falla en High/Critical — Gate Seguridad)
-        run: npm exec --yes --package=pnpm@11.13.0 -- pnpm --pm-on-fail=ignore audit --audit-level high
+        run: pnpm audit --audit-level high
 
       - name: Licencias transitivas (política RA-F6-004, modo estricto)
         # Gate de docs/compliance/license-policy.md en --strict: falla ante
