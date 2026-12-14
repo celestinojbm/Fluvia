@@ -112,3 +112,20 @@ export {
   type KillSwitchScope,
   type ReleaseKillSwitchInput,
 } from './kill-switch.js';
+export {
+  DEFAULT_BCV_POLICY,
+  FX_FALLBACK_SUFFIX,
+  FxRateAdmin,
+  FxRateConflictError,
+  FxRateUnavailableError,
+  classifyFxRateAge,
+  resolveFxRate,
+  type FxRateDto,
+  type FxRateFallbackInfo,
+  type FxRateFreshness,
+  type FxRatePolicy,
+  type RecordFxRateInput,
+  type RecordFxRateResult,
+  type ResolveFxRateInput,
+  type ResolvedFxRate,
+} from './fx-rates.js';
