@@ -25,7 +25,8 @@ se verifica a mano contra el stack real:
    preinstalado (`/opt/pw-browsers`, `PLAYWRIGHT_BROWSERS_PATH`) y ejercitar:
    render del monto → clic **Pagar** → estado **completado**.
 
-Resultado verificado (F3-05c-iv): el monto se renderiza (`$ 50.000`), el estado
+Resultado verificado (F3-05c-iv): el monto se renderiza (`$ 50.000` entonces; desde
+que el UI usa el exponente 2 de COP del motor, el mismo `amount` 50000 se ve `$ 500,00`), el estado
 inicial es «Pago pendiente», y tras confirmar con `tok_approve` la página muestra
 «¡Pago completado!» — el `POST /confirm` por `client_secret` completó la sesión
 extremo a extremo por la vía real (sin API key en el navegador).

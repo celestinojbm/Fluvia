@@ -35,7 +35,7 @@ const MetadataSchema = z
 const CreatePaymentIntentSchema = z
   .object({
     merchant_id: z.string().uuid(),
-    /** Unidades MENORES de la moneda (COP exponente 0: 1000 = $1.000). */
+    /** Unidades MENORES de la moneda (COP exponente 2: 100000 = $1.000,00). */
     amount: z.number().int().positive(),
     currency: z.string().regex(/^[A-Z]{3}$/),
     description: z.string().trim().min(1).max(500).optional(),

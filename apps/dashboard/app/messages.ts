@@ -454,7 +454,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     resolutionLabel: 'Nota de resolución',
     proposeTitle: 'Proponer ajuste',
     amountLabel: 'Monto',
-    amountHint: 'En unidades menores (p. ej. centavos; COP no tiene decimales).',
+    amountHint: 'En unidades menores (centavos: 100000 = $ 1.000,00 COP).',
     currencyLabel: 'Moneda',
     directionLabel: 'Dirección',
     reasonLabel: 'Motivo',
@@ -535,7 +535,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     createRefundTitle: 'Crear reembolso',
     createRefundAction: 'Crear reembolso',
     refundAmountHint:
-      'En unidades menores (COP no tiene decimales). Déjalo vacío para reembolsar todo lo restante.',
+      'En unidades menores (centavos: 100000 = $ 1.000,00 COP). Déjalo vacío para reembolsar todo lo restante.',
     confirmRefundText: '¿Confirmar el reembolso por',
     amountFullRemaining: 'todo lo restante?',
     refundCreated: 'Reembolso creado ✓',
@@ -807,7 +807,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     resolutionLabel: 'Resolution note',
     proposeTitle: 'Propose adjustment',
     amountLabel: 'Amount',
-    amountHint: 'In minor units (e.g. cents; COP has no decimals).',
+    amountHint: 'In minor units (cents: 100000 = COP 1,000.00).',
     currencyLabel: 'Currency',
     directionLabel: 'Direction',
     reasonLabel: 'Reason',
@@ -888,7 +888,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     copyError: 'Could not copy.',
     createRefundTitle: 'Create refund',
     createRefundAction: 'Create refund',
-    refundAmountHint: 'In minor units (COP has no decimals). Leave empty to refund all remaining.',
+    refundAmountHint:
+      'In minor units (cents: 100000 = COP 1,000.00). Leave empty to refund all remaining.',
     confirmRefundText: 'Confirm the refund for',
     amountFullRemaining: 'all remaining?',
     refundCreated: 'Refund created ✓',
@@ -1071,17 +1072,42 @@ export function formatMinor(amountMinor: number | null, locale: Locale): string 
   }
 }
 
-const MINOR_UNIT_CURRENCIES = new Set(['COP', 'JPY', 'CLP']); // exponente 0
+/**
+ * Exponente ISO-4217 por moneda — espejo EXACTO de `CURRENCIES` en
+ * `@fluvia/money` (la fuente de verdad del motor). El test de paridad
+ * `currency-exponents.test.ts` falla si ambos divergen. COP usa exponente 2:
+ * `amount` 100000 = $ 1.000,00, igual que lo contabiliza el ledger.
+ */
+export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = {
+  USD: 2,
+  EUR: 2,
+  GBP: 2,
+  MXN: 2,
+  BRL: 2,
+  COP: 2,
+  ARS: 2,
+  PEN: 2,
+  CLP: 0,
+  JPY: 0,
+};
+
+/** Moneda desconocida → 2 decimales (comportamiento previo del UI). */
+export function currencyExponent(currency: string): number {
+  return Object.prototype.hasOwnProperty.call(CURRENCY_EXPONENTS, currency)
+    ? (CURRENCY_EXPONENTS[currency] as number)
+    : 2;
+}
 
 /** Formatea unidades menores según la moneda y el locale (espeja apps/checkout). */
 export function formatAmount(amountMinor: number, currency: string, locale: Locale): string {
-  const zeroExponent = MINOR_UNIT_CURRENCIES.has(currency);
-  const value = zeroExponent ? amountMinor : amountMinor / 100;
+  const exponent = currencyExponent(currency);
+  const value = amountMinor / 10 ** exponent;
   try {
     return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'es-CO', {
       style: 'currency',
       currency,
-      minimumFractionDigits: zeroExponent ? 0 : 2,
+      minimumFractionDigits: exponent,
+      maximumFractionDigits: exponent,
     }).format(value);
   } catch {
     return `${value} ${currency}`;

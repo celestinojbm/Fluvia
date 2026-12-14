@@ -116,7 +116,8 @@ export async function seedDemo(env: string, pools: SeedPools): Promise<SeedRepor
     merchantId: DEMO.merchantId,
     sourceType: 'seed',
   };
-  // COP tiene exponente 0: 500.000 COP bruto, fees 14.500/19.500.
+  // Unidades menores (COP exponente 2): 500.000 centavos = $5.000,00 bruto;
+  // fees 14.500/19.500 centavos = $145,00/$195,00.
   const capture = await posting.capturePayment({
     ...base,
     idempotencyKey: 'seed:demo:capture-1',
