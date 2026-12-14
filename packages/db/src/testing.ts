@@ -1,8 +1,65 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient, QueryResult } from 'pg';
 import { dbUrlsFromEnv } from './config.js';
 import { migrate } from './migrate.js';
 import { createPool, withTenantTransaction } from './pool.js';
+
+export interface LockWithoutQueueingOptions {
+  /** Espera máxima por intento en la cola de locks (ms). */
+  attemptLockTimeoutMs?: number;
+  /** Cota total; al agotarla, error claro en vez de cuelgue. */
+  deadlineMs?: number;
+}
+
+/**
+ * Ejecuta una sentencia que pide un lock FUERTE (`TRUNCATE`, `LOCK TABLE`) sin
+ * quedarse esperando en la cola de locks de la tabla.
+ *
+ * Por qué: los archivos de test corren en paralelo contra la misma base. Una
+ * petición de ACCESS EXCLUSIVE encolada bloquea a TODA petición posterior sobre
+ * la tabla, aunque sea compatible con los locks ya concedidos. Si el que tiene
+ * el lock (p. ej. una tx larga de `ledger-hash-chain`) espera a otra conexión
+ * suya que quedó detrás del encolado, el ciclo se cierra en el cliente: Postgres
+ * no lo ve como deadlock y nadie aborta (CI de la PR #112, run 46176242897).
+ *
+ * Cada intento espera como mucho `attemptLockTimeoutMs`; si no obtiene el lock,
+ * deshace el intento (SAVEPOINT), sale de la cola, y reintenta con jitter hasta
+ * `deadlineMs`. El cliente DEBE estar dentro de una transacción. Si la
+ * sentencia obtiene el lock y falla por otro motivo (p. ej. un trigger que la
+ * prohíbe), ese error se relanza tal cual. Al volver, `lock_timeout` queda como
+ * estaba.
+ */
+export async function queryWithoutLockQueueing(
+  client: PoolClient,
+  sql: string,
+  params: unknown[] = [],
+  options: LockWithoutQueueingOptions = {}
+): Promise<QueryResult> {
+  const attempt = options.attemptLockTimeoutMs ?? 100;
+  const deadline = Date.now() + (options.deadlineMs ?? 20_000);
+  const prev = (await client.query<{ v: string }>(`SELECT current_setting('lock_timeout') AS v`))
+    .rows[0]!.v;
+  for (let tries = 1; ; tries += 1) {
+    await client.query('SAVEPOINT fluvia_lock_attempt');
+    try {
+      await client.query(`SELECT set_config('lock_timeout', $1, true)`, [`${attempt}ms`]);
+      const res = await client.query(sql, params);
+      await client.query('RELEASE SAVEPOINT fluvia_lock_attempt');
+      await client.query(`SELECT set_config('lock_timeout', $1, true)`, [prev]);
+      return res;
+    } catch (err) {
+      await client.query('ROLLBACK TO SAVEPOINT fluvia_lock_attempt');
+      await client.query('RELEASE SAVEPOINT fluvia_lock_attempt');
+      if ((err as { code?: string }).code !== '55P03') throw err;
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `no se obtuvo el lock para «${sql}» tras ${tries} intentos (${options.deadlineMs ?? 20_000} ms)`
+        );
+      }
+      await new Promise((r) => setTimeout(r, 25 + Math.floor(Math.random() * 50)));
+    }
+  }
+}
 
 /**
  * Contexto de integracion para tests: pools por rol + helpers de seeding.

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withTenantTransaction } from '../src/index.js';
-import { createTestContext, type TestContext } from '../src/testing.js';
+import { createTestContext, queryWithoutLockQueueing, type TestContext } from '../src/testing.js';
 
 let ctx: TestContext;
 let tenantA: string;
@@ -82,7 +82,19 @@ describe('database-level immutability (Directiva A.4)', () => {
   });
 
   it('TRUNCATE is forbidden', async () => {
-    await expect(ctx.admin.query('TRUNCATE ledger_entries')).rejects.toThrow(/FLUVIA_IMMUTABLE/);
+    // TRUNCATE pide ACCESS EXCLUSIVE ANTES de que el trigger lo rechace. Encolado
+    // sin cota, bloqueaba a todo `ledger_entries` y se cerraba en ciclo con la tx
+    // larga de ledger-hash-chain (CI de #112). Se toma sin quedarse en la cola.
+    const c = await ctx.admin.connect();
+    try {
+      await c.query('BEGIN');
+      await expect(queryWithoutLockQueueing(c, 'TRUNCATE ledger_entries')).rejects.toThrow(
+        /FLUVIA_IMMUTABLE/
+      );
+    } finally {
+      await c.query('ROLLBACK').catch(() => undefined);
+      c.release();
+    }
   });
 
   it('UPDATE on ledger_entries is forbidden (append-only ledger)', async () => {
