@@ -55,7 +55,7 @@ describe('PaymentsList', () => {
     );
     const link = screen.getByRole('link', { name: /pi_abcd/ });
     expect(link.getAttribute('href')).toBe('/o/o1/payments/pi_abcdef123456');
-    expect(screen.getByText('$ 90.000')).toBeInTheDocument();
+    expect(screen.getByText('$ 900,00')).toBeInTheDocument();
     expect(screen.getByText('succeeded')).toBeInTheDocument();
 
     rerender(<PaymentsList intents={[]} orgId="o1" locale="es" signOutHref="/logout" />);

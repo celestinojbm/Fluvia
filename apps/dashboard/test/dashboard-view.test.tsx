@@ -50,8 +50,8 @@ describe('DashboardView', () => {
     render(<DashboardView data={DATA} locale="es" orgId="o1" orgName="Org A" signOutHref="/logout" />);
     expect(screen.getByRole('heading', { name: 'Panel de operación' })).toBeInTheDocument();
     expect(screen.getByText('Org A')).toBeInTheDocument();
-    // Payment intents: monto formateado COP (exponente 0).
-    expect(screen.getByText('$ 90.000')).toBeInTheDocument();
+    // Payment intents: monto formateado COP (exponente 2, como el motor: 90_000 = $ 900,00).
+    expect(screen.getByText('$ 900,00')).toBeInTheDocument();
     // Refunds vacío.
     expect(screen.getAllByText('Sin registros.').length).toBeGreaterThanOrEqual(1);
     // Cola de webhooks: el topic y el estado dead.

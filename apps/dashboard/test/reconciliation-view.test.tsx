@@ -67,7 +67,7 @@ describe('ReconciliationDetail', () => {
     expect(screen.getByText('Conciliados').previousSibling?.textContent).toBe('3');
     expect(screen.getByText('missing_in_ledger')).toBeInTheDocument();
     // Monto del proveedor formateado (COP).
-    expect(screen.getByText('$ 15.000')).toBeInTheDocument();
+    expect(screen.getByText('$ 150,00')).toBeInTheDocument();
   });
 
   it('has no structural accessibility violations (axe)', async () => {

@@ -50,7 +50,8 @@ describe('CreateRefundForm', () => {
     // Confirmación explícita ANTES de tocar la red.
     expect(fn).not.toHaveBeenCalled();
     expect(screen.getByText(/¿Confirmar el reembolso por/)).toBeInTheDocument();
-    expect(screen.getByText('$ 20.000')).toBeInTheDocument();
+    // Lo tecleado son centavos: la confirmación muestra lo que el motor reembolsará.
+    expect(screen.getByText('$ 200,00')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
     await waitFor(() => expect(screen.getByText('Reembolso creado ✓')).toBeInTheDocument());
