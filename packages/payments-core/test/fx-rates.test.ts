@@ -127,6 +127,34 @@ describe('resolveFxRate (#83)', () => {
     expect(r.fallback).toBe(true);
   });
 
+  it('una alerta ASÍNCRONA que rechaza no bloquea el cobro ni deja un rechazo sin manejar', async () => {
+    const source = uniqueSource();
+    await record(source, '36.4', ago(50 * H));
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const r = await resolveFxRate(ctx.admin, {
+        base: 'USD',
+        quote: 'VES',
+        now: NOW,
+        policy: policyFor(source),
+        // Un callback async es asignable a `() => void` en TS: el caller puede
+        // conectar aquí un envío de alerta que rechace (red caída).
+        onFallback: async () => {
+          throw new Error('alertas caídas');
+        },
+      });
+      expect(r.fallback).toBe(true);
+      // Deja correr los microtasks y un tick: Node emite unhandledRejection ahí.
+      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   it('toma la publicación más reciente cuya vigencia ya empezó', async () => {
     const source = uniqueSource();
     await record(source, '30', ago(60 * H));

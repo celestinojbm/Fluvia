@@ -134,9 +134,10 @@ export interface ResolveFxRateInput {
   policy?: FxRatePolicy;
   /**
    * Alerta: se invoca SIEMPRE que se resuelve con la tasa de respaldo. El caller
-   * la conecta a su logger/métrica; un error del callback no bloquea el cobro.
+   * la conecta a su logger/métrica; un error del callback (throw o promesa
+   * rechazada) no bloquea el cobro. No se espera a la promesa.
    */
-  onFallback?: (info: FxRateFallbackInfo) => void;
+  onFallback?: (info: FxRateFallbackInfo) => void | Promise<void>;
 }
 
 export interface ResolvedFxRate {
@@ -209,10 +210,22 @@ export async function resolveFxRate(
     asOf: row.as_of,
   });
   if (fallback && input.onFallback) {
+    // La alerta no decide el cobro: la tasa de respaldo es válida por política.
+    // Se tragan tanto el throw síncrono como el rechazo de un callback async
+    // (asignable a `=> void` en TS): un rechazo sin manejar tumba el proceso.
     try {
-      input.onFallback({ base, quote, source: row.source, asOf: row.as_of, ageMs });
+      const pending: unknown = input.onFallback({
+        base,
+        quote,
+        source: row.source,
+        asOf: row.as_of,
+        ageMs,
+      });
+      if (pending !== null && typeof pending === 'object' && 'then' in pending) {
+        Promise.resolve(pending as PromiseLike<unknown>).catch(() => undefined);
+      }
     } catch {
-      // La alerta no decide el cobro: la tasa de respaldo es válida por política.
+      // idem
     }
   }
   return { rate, fallback, ageMs };
