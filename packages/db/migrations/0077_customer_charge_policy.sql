@@ -128,9 +128,11 @@ GRANT EXECUTE ON FUNCTION fluvia_customer_charge_rate_bps(TEXT, TEXT) TO fluvia_
 -- ----------------------------------------------------------------------------
 -- Un cargo de `p_amount` unidades menores sobre una base de `p_base` solo pasa
 -- si la política vigente está encendida y el cargo no supera la tasa
--- autorizada. Cargo 0 siempre pasa (no es un cobro). El tope admite el
--- redondeo hacia arriba a la unidad menor (Money.allocate reparte por mayor
--- residuo): amount <= ceil(base * bps / 10000), en numeric para no desbordar.
+-- autorizada. Cargo 0 siempre pasa (no es un cobro). La tasa del dictamen es
+-- un TOPE LEGAL (usura, mora máxima): se redondea HACIA ABAJO a la unidad
+-- menor, amount <= floor(base * bps / 10000), en numeric para no desbordar.
+-- Redondear hacia arriba cobraría por encima del tope (sobre una base de 10 y
+-- 500 bps, 1 unidad es un 10 % efectivo, el doble de lo autorizado).
 -- Solo lo invocan triggers SECURITY DEFINER de las tablas de cargos futuras.
 CREATE OR REPLACE FUNCTION fluvia_assert_customer_charge_allowed(
   p_country TEXT,
@@ -166,7 +168,7 @@ BEGIN
   END IF;
 
   IF p_base IS NULL OR p_base <= 0
-     OR p_amount::numeric * 10000 > p_base::numeric * v_bps + 9999 THEN
+     OR p_amount::numeric * 10000 > p_base::numeric * v_bps THEN
     RAISE EXCEPTION 'FLUVIA_CUSTOMER_CHARGE_NOT_AUTHORIZED: % of % on base % exceeds the authorized % bps',
       p_kind, p_amount, p_base, v_bps
       USING ERRCODE = 'FV456';

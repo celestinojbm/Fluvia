@@ -218,7 +218,7 @@ describe('con dictamen', () => {
     expect(await readCustomerChargeRateBps(ctx.app, other, 'late_fee')).toBe(0);
   });
 
-  it('el guard admite hasta la tasa (con redondeo hacia arriba a la unidad menor) y rechaza por encima', async () => {
+  it('el guard admite hasta la tasa (redondeo HACIA ABAJO: es un tope legal) y rechaza por encima', async () => {
     const country = await freshCountry();
     await admin.enable({
       country,
@@ -231,9 +231,11 @@ describe('con dictamen', () => {
     // 1,5 % de 10 000 = 150 exacto.
     await guard(country, 'late_fee', 10_000, 150);
     await expectNotAuthorized(guard(country, 'late_fee', 10_000, 151));
-    // 1,5 % de 1 001 = 15,015 -> se admite 16 (ceil), no 17.
-    await guard(country, 'late_fee', 1_001, 16);
-    await expectNotAuthorized(guard(country, 'late_fee', 1_001, 17));
+    // 1,5 % de 1 001 = 15,015 -> se admite 15 (floor), no 16: 16 superaría el tope.
+    await guard(country, 'late_fee', 1_001, 15);
+    await expectNotAuthorized(guard(country, 'late_fee', 1_001, 16));
+    // 1,5 % de 50 = 0,75 -> ningún cargo cabe: 1 unidad sería un 2 % efectivo.
+    await expectNotAuthorized(guard(country, 'late_fee', 50, 1));
     // Sin base no hay cargo posible.
     await expectNotAuthorized(guard(country, 'late_fee', 0, 1));
     // Los otros tipos siguen apagados.
@@ -243,6 +245,30 @@ describe('con dictamen', () => {
     await expectNotAuthorized(
       guard(country, 'late_fee', '9000000000000000000', '135000000000000001')
     );
+  });
+
+  it('nunca se cobra por encima del tope en bases pequeñas (motor y aplicación)', async () => {
+    const country = await freshCountry();
+    const { policy } = await admin.enable({
+      country,
+      kind: 'late_fee',
+      rateBps: 500,
+      legalOpinionRef: 'BNPL-07/2027-03',
+      reason: 'r',
+      actorId: OPS,
+    });
+    // 5 % de 10 = 0,5. Redondear hacia arriba cobraría 1 = 10 % efectivo.
+    expect(customerChargeFor(policy, usd(10)).isZero()).toBe(true);
+    expect(() => assertCustomerChargeAllowed(policy, usd(10), usd(1))).toThrow(
+      CustomerChargeNotAuthorizedError
+    );
+    await expectNotAuthorized(guard(country, 'late_fee', 10, 1));
+    // Para toda base, el cargo calculado cumple cargo · 10000 <= base · bps.
+    for (let base = 1; base <= 1_000; base++) {
+      const charge = customerChargeFor(policy, usd(base));
+      expect(charge.amount * 10_000n <= BigInt(base) * 500n).toBe(true);
+      expect((charge.amount + 1n) * 10_000n > BigInt(base) * 500n).toBe(true);
+    }
   });
 
   it('el cálculo de aplicación coincide con el guard del motor', async () => {

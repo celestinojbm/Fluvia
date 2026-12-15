@@ -191,9 +191,10 @@ const toPolicy = (r: DecisionRow): CustomerChargePolicy => ({
 
 /**
  * Cargo autorizado sobre `base` según la política: cero si está apagada.
- * Redondeo a la unidad menor por mayor residuo (`Money.allocate`, igual que el
- * fee de plataforma): el cargo nunca supera `base` y queda dentro del tope que
- * el guard del motor admite.
+ * La tasa del dictamen es un TOPE LEGAL: se redondea HACIA ABAJO a la unidad
+ * menor, `floor(base · bps / 10000)`, igual que el guard del motor. Nunca
+ * hacia arriba: en bases pequeñas una unidad de más multiplica la tasa
+ * efectiva por encima de lo autorizado.
  */
 export function customerChargeFor(
   policy: Pick<CustomerChargePolicy, 'enabled' | 'rateBps'>,
@@ -202,8 +203,8 @@ export function customerChargeFor(
   if (!policy.enabled || policy.rateBps <= 0 || !base.isPositive()) {
     return Money.zero(base.currency);
   }
-  const bps = Math.min(policy.rateBps, 10_000);
-  return base.allocate([bps, 10_000 - bps])[0]!;
+  const bps = BigInt(Math.min(Math.trunc(policy.rateBps), 10_000));
+  return Money.of((base.amount * bps) / 10_000n, base.currency);
 }
 
 /**

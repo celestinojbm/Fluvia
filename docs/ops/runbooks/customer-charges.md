@@ -14,7 +14,7 @@ Reglas:
 
 1. **Apagado por defecto.** Sin decisión registrada para (país, tipo), la tasa es 0. No hay un valor por defecto que se pueda olvidar cambiar.
 2. **Sin dictamen no se enciende.** El motor rechaza (CHECK) una política encendida sin `legal_opinion_ref` o con tasa 0, aunque se intente por SQL directo con el rol admin.
-3. **El motor decide.** `fluvia_assert_customer_charge_allowed(país, tipo, base, cargo)` rechaza con SQLSTATE `FV456` todo cargo > 0 sin política encendida o por encima de la tasa (`cargo ≤ ⌈base · bps / 10000⌉`). Toda tabla que cobre algo al cliente (las cuotas de BNPL-01 cuando existan) **debe** invocarlo desde su trigger.
+3. **El motor decide.** `fluvia_assert_customer_charge_allowed(país, tipo, base, cargo)` rechaza con SQLSTATE `FV456` todo cargo > 0 sin política encendida o por encima de la tasa (`cargo ≤ ⌊base · bps / 10000⌋`: la tasa es un tope legal y se redondea **hacia abajo**; redondear hacia arriba cobraría por encima de lo autorizado en bases pequeñas). Toda tabla que cobre algo al cliente (las cuotas de BNPL-01 cuando existan) **debe** invocarlo desde su trigger; un meta-test de `packages/db/test/tenant-escape.test.ts` rompe CI si aparece una columna de mora, interés o recargo en una tabla sin ese trigger.
 4. **Historial append-only.** Cada decisión es una fila nueva; la vigente es la última. No hay UPDATE, DELETE ni TRUNCATE. Cada decisión queda además en `audit_events` como `platform.operation` de riesgo alto.
 
 Runtime (`fluvia_app`, `fluvia_worker`) **no** puede leer ni escribir la tabla. Solo ve la tasa vigente con `fluvia_customer_charge_rate_bps(país, tipo)` (en código: `readCustomerChargeRateBps`).
