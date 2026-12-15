@@ -237,6 +237,31 @@ describe('META-TESTS estructurales (cubren toda tabla futura)', () => {
     expect(res.rows).toEqual([]);
   });
 
+  it('#95: NO fluvia_% role touches customer_charge_policies nor EXECUTEs its guard; only app/worker read the rate (0077)', async () => {
+    // Decidir (encender/apagar) es plano de plataforma (pool admin + auditoría);
+    // el guard es SECURITY DEFINER para triggers. Runtime solo lee la tasa.
+    const res = await ctx.admin.query(`
+      SELECT r.rolname, p.privilege
+      FROM pg_roles r
+      CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS p(privilege)
+      WHERE r.rolname LIKE 'fluvia\\_%'
+        AND has_table_privilege(r.oid, 'customer_charge_policies', p.privilege)
+      UNION ALL
+      SELECT r.rolname, 'EXECUTE guard'
+      FROM pg_roles r
+      WHERE r.rolname LIKE 'fluvia\\_%'
+        AND has_function_privilege(r.oid,
+          'fluvia_assert_customer_charge_allowed(text, text, bigint, bigint)', 'EXECUTE')
+      UNION ALL
+      SELECT r.rolname, 'EXECUTE rate'
+      FROM pg_roles r
+      WHERE r.rolname LIKE 'fluvia\\_%'
+        AND r.rolname NOT IN ('fluvia_app', 'fluvia_worker')
+        AND has_function_privilege(r.oid, 'fluvia_customer_charge_rate_bps(text, text)', 'EXECUTE')
+    `);
+    expect(res.rows).toEqual([]);
+  });
+
   it('#92: NO fluvia_% role holds any privilege on merchant_name_denylist nor EXECUTE on the merchant guards (0069)', async () => {
     // La lista y congelar/descongelar son plano de plataforma (pool admin +
     // auditoría); los guards son SECURITY DEFINER y solo los invocan triggers.

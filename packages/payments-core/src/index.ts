@@ -110,3 +110,20 @@ export {
   type KillSwitchScope,
   type ReleaseKillSwitchInput,
 } from './kill-switch.js';
+export {
+  CUSTOMER_CHARGE_KINDS,
+  CUSTOMER_CHARGE_NOT_AUTHORIZED_SQLSTATE,
+  CustomerChargeNotAuthorizedError,
+  CustomerChargePolicyAdmin,
+  assertCustomerChargeAllowed,
+  customerChargeFor,
+  defaultCustomerChargePolicy,
+  isCustomerChargeNotAuthorizedDbError,
+  readCustomerChargeRateBps,
+  type CustomerChargeDecisionDto,
+  type CustomerChargeDecisionResult,
+  type CustomerChargeKind,
+  type CustomerChargePolicy,
+  type DisableCustomerChargeInput,
+  type EnableCustomerChargeInput,
+} from './customer-charges.js';
