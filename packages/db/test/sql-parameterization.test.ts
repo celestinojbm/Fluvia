@@ -39,6 +39,7 @@ const SCAN_ROOTS = ['packages', 'apps'];
 const ALLOWED_INTERPOLATIONS: Record<string, string> = {
   // Listas de columnas constantes a nivel de módulo (verificado abajo: solo
   // identificadores, sin `${}`). Interpolar el SELECT-list es identifier-safe.
+  CUSTOMER_CHARGE_COLUMNS: 'lista de columnas constante (#95, customer_charge_policies)',
   CUSTOMER_COLUMNS: 'lista de columnas constante',
   REFUND_COLUMNS: 'lista de columnas constante',
   PAYOUT_COLUMNS: 'lista de columnas constante',

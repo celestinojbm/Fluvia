@@ -237,6 +237,90 @@ describe('META-TESTS estructurales (cubren toda tabla futura)', () => {
     expect(res.rows).toEqual([]);
   });
 
+  it('#95: NO fluvia_% role touches customer_charge_policies nor EXECUTEs its guard; only app/worker read the rate (0077)', async () => {
+    // Decidir (encender/apagar) es plano de plataforma (pool admin + auditoría);
+    // el guard es SECURITY DEFINER para triggers. Runtime solo lee la tasa.
+    const res = await ctx.admin.query(`
+      SELECT r.rolname, p.privilege
+      FROM pg_roles r
+      CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS p(privilege)
+      WHERE r.rolname LIKE 'fluvia\\_%'
+        AND has_table_privilege(r.oid, 'customer_charge_policies', p.privilege)
+      UNION ALL
+      SELECT r.rolname, 'EXECUTE guard'
+      FROM pg_roles r
+      WHERE r.rolname LIKE 'fluvia\\_%'
+        AND has_function_privilege(r.oid,
+          'fluvia_assert_customer_charge_allowed(text, text, bigint, bigint)', 'EXECUTE')
+      UNION ALL
+      SELECT r.rolname, 'EXECUTE rate'
+      FROM pg_roles r
+      WHERE r.rolname LIKE 'fluvia\\_%'
+        AND r.rolname NOT IN ('fluvia_app', 'fluvia_worker')
+        AND has_function_privilege(r.oid, 'fluvia_customer_charge_rate_bps(text, text)', 'EXECUTE')
+    `);
+    expect(res.rows).toEqual([]);
+  });
+
+  it('#95: toda columna de cargo al cliente (mora, interés, recargo…) vive en una tabla con trigger que llama al guard (0077)', async () => {
+    // El guard solo protege si el trigger de la tabla de cargos lo invoca. Este
+    // meta-test lo vuelve obligatorio para toda tabla FUTURA (cuotas, BNPL-01):
+    // una columna de cargo al cliente sin trigger que llame a
+    // fluvia_assert_customer_charge_allowed() rompe CI en vez de cobrar sin
+    // dictamen.
+    const unguarded = (extraFilter = '') => `
+      SELECT c.table_name, c.column_name
+      FROM information_schema.columns c
+      JOIN information_schema.tables t
+        ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+      WHERE c.table_schema = 'public'
+        AND t.table_type = 'BASE TABLE'
+        AND c.table_name <> 'customer_charge_policies'
+        AND c.column_name ~* '(^|_)(late_?fees?|mora|moratori[oa]s?|interests?|interes(es)?|surcharges?|customer_?fees?|penalt(y|ies)|recargos?)(_|$)'
+        ${extraFilter}
+        AND NOT EXISTS (
+          SELECT 1
+          FROM pg_trigger tg
+          JOIN pg_class rel ON rel.oid = tg.tgrelid
+          JOIN pg_namespace n ON n.oid = rel.relnamespace
+          JOIN pg_proc p ON p.oid = tg.tgfoid
+          WHERE n.nspname = c.table_schema
+            AND rel.relname = c.table_name
+            AND NOT tg.tgisinternal
+            AND tg.tgenabled <> 'D'
+            AND p.prosrc ~ 'fluvia_assert_customer_charge_allowed'
+        )`;
+    expect((await ctx.admin.query(unguarded())).rows).toEqual([]);
+
+    // Autoverificación: el meta-test DETECTA una tabla de cuotas sin guard
+    // (y la deja pasar cuando el trigger lo invoca). Todo en una transacción
+    // que se revierte.
+    const c = await ctx.admin.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query(
+        `CREATE TABLE zz_meta_installments (id int, late_fee_amount bigint, base bigint)`
+      );
+      const only = `AND c.table_name = 'zz_meta_installments'`;
+      expect((await c.query(unguarded(only))).rows).toEqual([
+        { table_name: 'zz_meta_installments', column_name: 'late_fee_amount' },
+      ]);
+      await c.query(`
+        CREATE FUNCTION zz_meta_installments_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          PERFORM fluvia_assert_customer_charge_allowed('VE', 'late_fee', NEW.base, NEW.late_fee_amount);
+          RETURN NEW;
+        END $$`);
+      await c.query(`
+        CREATE TRIGGER zz_meta_installments_guard BEFORE INSERT OR UPDATE ON zz_meta_installments
+        FOR EACH ROW EXECUTE FUNCTION zz_meta_installments_guard()`);
+      expect((await c.query(unguarded(only))).rows).toEqual([]);
+    } finally {
+      await c.query('ROLLBACK').catch(() => undefined);
+      c.release();
+    }
+  });
+
   it('#92: NO fluvia_% role holds any privilege on merchant_name_denylist nor EXECUTE on the merchant guards (0069)', async () => {
     // La lista y congelar/descongelar son plano de plataforma (pool admin +
     // auditoría); los guards son SECURITY DEFINER y solo los invocan triggers.

@@ -96,6 +96,23 @@ export {
   type MockWebhookEvent,
 } from './mock-webhook.js';
 export {
+  CUSTOMER_CHARGE_KINDS,
+  CUSTOMER_CHARGE_NOT_AUTHORIZED_SQLSTATE,
+  CustomerChargeNotAuthorizedError,
+  CustomerChargePolicyAdmin,
+  assertCustomerChargeAllowed,
+  customerChargeFor,
+  defaultCustomerChargePolicy,
+  isCustomerChargeNotAuthorizedDbError,
+  readCustomerChargeRateBps,
+  type CustomerChargeDecisionDto,
+  type CustomerChargeDecisionResult,
+  type CustomerChargeKind,
+  type CustomerChargePolicy,
+  type DisableCustomerChargeInput,
+  type EnableCustomerChargeInput,
+} from './customer-charges.js';
+export {
   FLOW_SUSPENDED_SQLSTATE,
   KILL_SWITCH_SCOPES,
   KillSwitchAdmin,
