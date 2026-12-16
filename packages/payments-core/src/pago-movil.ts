@@ -41,6 +41,12 @@ export const VE_MOBILE_PREFIXES: readonly string[] = Object.freeze([
 export const PAGO_MOVIL_MIN_REFERENCE_DIGITS = 4;
 /** Dígitos máximos de referencia (holgado; los bancos usan entre 6 y 12). */
 export const PAGO_MOVIL_MAX_REFERENCE_DIGITS = 20;
+/**
+ * Antigüedad máxima por defecto de un reporte, en días. Sin cota inferior se
+ * aceptaría `0001-01-01` y se podría reclamar un crédito viejo que nadie
+ * concilió. Configurable con `maxAgeDays`.
+ */
+export const PAGO_MOVIL_DEFAULT_MAX_AGE_DAYS = 30;
 /** Venezuela es UTC-4 todo el año (sin horario de verano desde 2016). */
 const VE_UTC_OFFSET_MS = -4 * 60 * 60 * 1000;
 /** Tope del monto en céntimos: cabe en BIGINT de PostgreSQL con holgura. */
@@ -56,7 +62,8 @@ export type PagoMovilErrorCode =
   | 'not_positive'
   | 'too_large'
   | 'invalid_date'
-  | 'date_in_future';
+  | 'date_in_future'
+  | 'date_too_old';
 
 export interface PagoMovilFieldError {
   readonly field: PagoMovilField;
@@ -84,6 +91,11 @@ export type ParsePagoMovilResult =
 export interface ParsePagoMovilOptions {
   /** Reloj inyectable para los tests; por defecto `new Date()`. */
   readonly now?: Date;
+  /**
+   * Días hacia atrás que se aceptan para `paidOn` (hoy cuenta como 0). Por
+   * defecto {@link PAGO_MOVIL_DEFAULT_MAX_AGE_DAYS}.
+   */
+  readonly maxAgeDays?: number;
 }
 
 /**
@@ -97,7 +109,9 @@ export function normalizeVeMobilePhone(raw: string): string | null {
   if (!/^\+?\d+$/.test(cleaned)) return null;
   let digits = cleaned.replace(/^\+/, '');
   if (digits.startsWith('0058')) digits = digits.slice(4);
-  else if (digits.startsWith('58') && digits.length === 12) digits = digits.slice(2);
+  else if (digits.startsWith('58') && (digits.length === 12 || digits.length === 13))
+    digits = digits.slice(2);
+  // `+58 0414…` es incorrecto en E.164 pero muy común: el 0 nacional sobra.
   if (digits.length === 10 && digits.startsWith('4')) digits = `0${digits}`;
   if (digits.length !== 11) return null;
   return VE_MOBILE_PREFIXES.includes(digits.slice(0, 4)) ? digits : null;
@@ -119,10 +133,29 @@ function isCalendarDate(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-function asTrimmedString(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
+/**
+ * `undefined` = el campo falta (→ `required`); `null` = viene con un tipo que
+ * no es texto (→ `invalid_format`, no `required`: el cliente sí lo envió).
+ */
+function asTrimmedString(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return trimmed.length === 0 ? undefined : trimmed;
+}
+
+function addDays(isoDate: string, days: number): string {
+  return new Date(Date.parse(`${isoDate}T00:00:00Z`) + days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+function isValidReference(reference: string): boolean {
+  return (
+    /^\d+$/.test(reference) &&
+    reference.length >= PAGO_MOVIL_MIN_REFERENCE_DIGITS &&
+    reference.length <= PAGO_MOVIL_MAX_REFERENCE_DIGITS
+  );
 }
 
 function parseAmountMinor(value: unknown): bigint | PagoMovilErrorCode {
@@ -151,6 +184,10 @@ export function parsePagoMovilReport(
   input: unknown,
   options: ParsePagoMovilOptions = {}
 ): ParsePagoMovilResult {
+  const maxAgeDays = options.maxAgeDays ?? PAGO_MOVIL_DEFAULT_MAX_AGE_DAYS;
+  if (!Number.isInteger(maxAgeDays) || maxAgeDays < 0) {
+    throw new RangeError(`maxAgeDays must be a non-negative integer, got ${maxAgeDays}`);
+  }
   const src = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
   const errors: PagoMovilFieldError[] = [];
 
@@ -158,6 +195,8 @@ export function parsePagoMovilReport(
   let payerPhone: string | null = null;
   if (phoneRaw === undefined) {
     errors.push({ field: 'payerPhone', code: 'required' });
+  } else if (phoneRaw === null) {
+    errors.push({ field: 'payerPhone', code: 'invalid_format' });
   } else {
     payerPhone = normalizeVeMobilePhone(phoneRaw);
     if (payerPhone === null) {
@@ -172,17 +211,15 @@ export function parsePagoMovilReport(
 
   const bankRaw = asTrimmedString(src.payerBankCode);
   if (bankRaw === undefined) errors.push({ field: 'payerBankCode', code: 'required' });
-  else if (!isVeBankCode(bankRaw)) errors.push({ field: 'payerBankCode', code: 'invalid_format' });
+  else if (bankRaw === null || !isVeBankCode(bankRaw))
+    errors.push({ field: 'payerBankCode', code: 'invalid_format' });
 
   const referenceRaw = asTrimmedString(src.reference);
-  const reference = referenceRaw?.replace(/[\s-]/g, '');
+  const reference =
+    typeof referenceRaw === 'string' ? referenceRaw.replace(/[\s-]/g, '') : referenceRaw;
   if (reference === undefined) {
     errors.push({ field: 'reference', code: 'required' });
-  } else if (
-    !/^\d+$/.test(reference) ||
-    reference.length < PAGO_MOVIL_MIN_REFERENCE_DIGITS ||
-    reference.length > PAGO_MOVIL_MAX_REFERENCE_DIGITS
-  ) {
+  } else if (reference === null || !isValidReference(reference)) {
     errors.push({ field: 'reference', code: 'invalid_format' });
   }
 
@@ -190,12 +227,15 @@ export function parsePagoMovilReport(
   if (typeof amount === 'string') errors.push({ field: 'amountMinor', code: amount });
 
   const paidOn = asTrimmedString(src.paidOn);
+  const today = veToday(options.now ?? new Date());
   if (paidOn === undefined) {
     errors.push({ field: 'paidOn', code: 'required' });
-  } else if (!isCalendarDate(paidOn)) {
+  } else if (paidOn === null || !isCalendarDate(paidOn)) {
     errors.push({ field: 'paidOn', code: 'invalid_date' });
-  } else if (paidOn > veToday(options.now ?? new Date())) {
+  } else if (paidOn > today) {
     errors.push({ field: 'paidOn', code: 'date_in_future' });
+  } else if (paidOn < addDays(today, -maxAgeDays)) {
+    errors.push({ field: 'paidOn', code: 'date_too_old' });
   }
 
   if (errors.length > 0) return { ok: false, errors };
@@ -261,12 +301,26 @@ function lineReference(line: PagoMovilStatementLine): string {
   return line.reference.replace(/\D/g, '');
 }
 
+function stripLeadingZeros(digits: string): string {
+  return digits.replace(/^0+/, '');
+}
+
 /**
  * Casa un reporte normalizado contra el extracto.
  *
  * Candidato = la referencia del banco termina en la referencia reportada, la
  * fecha está dentro de la ventana y, si la línea trae teléfono o banco de
- * origen, coinciden. Sobre los candidatos:
+ * origen, coinciden. Si la línea NO trae teléfono de origen, el sufijo no
+ * basta: la referencia reportada tiene que ser la referencia completa (sin
+ * contar ceros a la izquierda). Si no, cualquiera que adivine 4 dígitos, el
+ * monto y la fecha podría reclamar el crédito de otro pagador.
+ *
+ * Seguridad: `amount_mismatch`, `already_matched` y `ambiguous` llevan datos
+ * del extracto (monto recibido, líneas) para la revisión interna. NO se le
+ * devuelven al pagador: serían un oráculo para adivinar el monto exacto de un
+ * crédito ajeno. Al pagador solo se le dice "en revisión" o "no encontrado".
+ *
+ * Sobre los candidatos:
  *  - 0 → `not_found`.
  *  - >1 → `ambiguous` (nunca se elige uno por heurística).
  *  - 1 ya usado → `already_matched` (protege contra el doble uso de un crédito).
@@ -284,13 +338,32 @@ export function matchPagoMovilReport(
     throw new RangeError(`maxDayDistance must be a non-negative integer, got ${maxDayDistance}`);
   }
 
+  // Defensa en profundidad: `PagoMovilReport` es un tipo estructural y nada
+  // obliga a que venga de `parsePagoMovilReport`. Con `reference: ''`,
+  // `endsWith('')` casaría con todas las líneas; con un `paidOn` inválido,
+  // `dayDistance` da NaN y `NaN > max` es false: la ventana de fechas se salta.
+  if (typeof report.reference !== 'string' || !isValidReference(report.reference)) {
+    throw new RangeError('report.reference must be a parsed Pago Móvil reference');
+  }
+  if (typeof report.paidOn !== 'string' || !isCalendarDate(report.paidOn)) {
+    throw new RangeError('report.paidOn must be a YYYY-MM-DD calendar date');
+  }
+
   const candidates = lines.filter((line) => {
-    if (!lineReference(line).endsWith(report.reference)) return false;
+    const lineRef = lineReference(line);
+    const hasLinePhone = line.payerPhone !== null && line.payerPhone !== undefined;
+    if (hasLinePhone) {
+      if (!lineRef.endsWith(report.reference)) return false;
+    } else if (
+      lineRef.length < PAGO_MOVIL_MIN_REFERENCE_DIGITS ||
+      stripLeadingZeros(lineRef) !== stripLeadingZeros(report.reference)
+    ) {
+      return false;
+    }
     if (!isCalendarDate(line.valueDate)) return false;
     if (dayDistance(line.valueDate, report.paidOn) > maxDayDistance) return false;
-    if (line.payerPhone !== null && line.payerPhone !== undefined) {
-      if (normalizeVeMobilePhone(line.payerPhone) !== report.payerPhone) return false;
-    }
+    if (hasLinePhone && normalizeVeMobilePhone(line.payerPhone as string) !== report.payerPhone)
+      return false;
     if (
       line.payerBankCode !== null &&
       line.payerBankCode !== undefined &&

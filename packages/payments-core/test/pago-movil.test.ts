@@ -40,6 +40,8 @@ describe('normalizeVeMobilePhone', () => {
     ['584161234567', '04161234567'],
     ['00584261234567', '04261234567'],
     ['4141234567', '04141234567'],
+    ['+58 0414 1234567', '04141234567'], // E.164 mal escrito pero muy común
+    ['580414-1234567', '04141234567'],
   ])('%s → %s', (raw, expected) => {
     expect(normalizeVeMobilePhone(raw)).toBe(expected);
   });
@@ -51,6 +53,8 @@ describe('normalizeVeMobilePhone', () => {
     '041412345678', // un dígito de más
     '+57 300 1234567', // Colombia
     '0414abc4567',
+    '+58 0212 1234567', // fijo con +58 0
+    '58041412345678', // 58 + 12 dígitos
     '',
   ])('rechaza %s', (raw) => {
     expect(normalizeVeMobilePhone(raw)).toBeNull();
@@ -125,11 +129,33 @@ describe('parsePagoMovilReport', () => {
     [{ paidOn: '16/12/2026' }, 'paidOn', 'invalid_date'],
     [{ paidOn: '2026-02-30' }, 'paidOn', 'invalid_date'],
     [{ paidOn: '2026-12-17' }, 'paidOn', 'date_in_future'],
+    [{ paidOn: '0001-01-01' }, 'paidOn', 'date_too_old'],
+    [{ paidOn: '2026-11-15' }, 'paidOn', 'date_too_old'],
+    // Campo presente con tipo incorrecto: invalid_format, no required.
+    [{ payerPhone: 4141234567 }, 'payerPhone', 'invalid_format'],
+    [{ payerBankCode: 134 }, 'payerBankCode', 'invalid_format'],
+    [{ reference: 123456 }, 'reference', 'invalid_format'],
+    [{ paidOn: new Date('2026-12-16') }, 'paidOn', 'invalid_date'],
   ])('%o → %s:%s', (patch, field, code) => {
     const result = parsePagoMovilReport({ ...validInput, ...patch }, { now: NOW });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.errors).toEqual([{ field, code }]);
+  });
+
+  it('acepta hasta maxAgeDays hacia atrás (30 por defecto) y es configurable', () => {
+    expect(parseOk({ ...validInput, paidOn: '2026-11-16' }).paidOn).toBe('2026-11-16');
+    const strict = parsePagoMovilReport(
+      { ...validInput, paidOn: '2026-12-15' },
+      { now: NOW, maxAgeDays: 0 }
+    );
+    expect(strict.ok ? null : strict.errors).toEqual([{ field: 'paidOn', code: 'date_too_old' }]);
+    expect(() => parsePagoMovilReport(validInput, { now: NOW, maxAgeDays: -1 })).toThrow(
+      RangeError
+    );
+    expect(() => parsePagoMovilReport(validInput, { now: NOW, maxAgeDays: 1.5 })).toThrow(
+      RangeError
+    );
   });
 
   it('la fecha futura se mide en hora de Venezuela, no en UTC', () => {
@@ -162,11 +188,53 @@ describe('matchPagoMovilReport', () => {
     expect(result).toEqual({ outcome: 'matched', line: line() });
   });
 
-  it('casa aunque el extracto no traiga teléfono ni banco de origen', () => {
-    const result = matchPagoMovilReport(report, [
-      line({ payerPhone: null, payerBankCode: undefined }),
-    ]);
-    expect(result.outcome).toBe('matched');
+  it('sin teléfono en el extracto casa solo con la referencia completa', () => {
+    const full = parseOk({ ...validInput, reference: '123456' });
+    const noPhone = line({ payerPhone: null, payerBankCode: undefined });
+    // Ceros a la izquierda del banco no cuentan.
+    expect(matchPagoMovilReport(full, [noPhone]).outcome).toBe('matched');
+    expect(matchPagoMovilReport(report, [noPhone]).outcome).toBe('not_found'); // solo sufijo
+  });
+
+  it('sin teléfono en el extracto, un sufijo de 4 dígitos no reclama el crédito de otro', () => {
+    // Otro pagador que adivina los últimos 4 dígitos, el monto y la fecha.
+    const intruder = parseOk({ ...validInput, payerPhone: '04241112233', reference: '3456' });
+    const victim = line({ payerPhone: null, payerBankCode: null });
+    expect(matchPagoMovilReport(intruder, [victim]).outcome).toBe('not_found');
+    // Tampoco filtra el monto vía amount_mismatch.
+    const probe = parseOk({ ...validInput, reference: '3456', amountMinor: '1' });
+    expect(matchPagoMovilReport(probe, [victim]).outcome).toBe('not_found');
+  });
+
+  it('una línea sin teléfono con referencia vacía o corta nunca casa', () => {
+    const zeros = parseOk({ ...validInput, reference: '0000' });
+    expect(matchPagoMovilReport(zeros, [line({ payerPhone: null, reference: '' })]).outcome).toBe(
+      'not_found'
+    );
+    expect(matchPagoMovilReport(zeros, [line({ payerPhone: null, reference: '0' })]).outcome).toBe(
+      'not_found'
+    );
+  });
+
+  it('rechaza un reporte que no pasó por parsePagoMovilReport', () => {
+    const lines = [line({ reference: '1' })];
+    for (const patch of [{ reference: '' }, { reference: '12' }, { paidOn: 'x' }]) {
+      const forged = { ...report, ...patch } as PagoMovilReport;
+      expect(() => matchPagoMovilReport(forged, lines)).toThrow(RangeError);
+    }
+  });
+
+  it('referencias repetidas: una usada y otra libre con el mismo sufijo van a ambiguous', () => {
+    const used = line({ id: 'used', reference: '11113456', matchedTo: 'installment_1' });
+    const fresh = line({ id: 'fresh', reference: '22223456' });
+    expect(matchPagoMovilReport(report, [used, fresh]).outcome).toBe('ambiguous');
+  });
+
+  it('el mismo reporte enviado dos veces no paga dos cuotas', () => {
+    const first = matchPagoMovilReport(report, [line()]);
+    expect(first.outcome).toBe('matched');
+    const afterApply = line({ matchedTo: 'installment_1' });
+    expect(matchPagoMovilReport(report, [afterApply]).outcome).toBe('already_matched');
   });
 
   it('tolera un día de diferencia por defecto y no dos', () => {
