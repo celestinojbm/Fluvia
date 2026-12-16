@@ -50,6 +50,26 @@ export {
   safeRedirectUrlOrNull,
 } from './redirect-url.js';
 export {
+  PAGO_MOVIL_DEFAULT_MAX_AGE_DAYS,
+  PAGO_MOVIL_MAX_REFERENCE_DIGITS,
+  PAGO_MOVIL_MIN_REFERENCE_DIGITS,
+  VE_MOBILE_PREFIXES,
+  isVeBankCode,
+  matchPagoMovilReport,
+  normalizeVeMobilePhone,
+  parsePagoMovilReport,
+  veToday,
+  type MatchPagoMovilOptions,
+  type PagoMovilErrorCode,
+  type PagoMovilField,
+  type PagoMovilFieldError,
+  type PagoMovilMatch,
+  type PagoMovilReport,
+  type PagoMovilStatementLine,
+  type ParsePagoMovilOptions,
+  type ParsePagoMovilResult,
+} from './pago-movil.js';
+export {
   CheckoutSessionService,
   hashClientSecret,
   type CheckoutSessionDto,
