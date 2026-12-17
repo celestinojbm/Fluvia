@@ -15,6 +15,12 @@ export {
 } from './tenant-service.js';
 export { CustomerService, type CustomerDto } from './customers.js';
 export {
+  parseVeCedula,
+  isValidVeCedula,
+  formatVeCedula,
+  VE_CEDULA_CANONICAL_RE,
+} from './ve-cedula.js';
+export {
   CreateOrganizationSchema,
   CreateOrganizationForUserSchema,
   CreateMerchantSchema,
@@ -22,6 +28,10 @@ export {
   CreateCustomerSchema,
   UpdateCustomerSchema,
   ResourceMetadataSchema,
+  IdDocumentSchema,
+  ID_DOCUMENT_TYPES,
+  type IdDocument,
+  type IdDocumentType,
   SLUG_RE,
   type CreateOrganizationInput,
   type CreateOrganizationForUserInput,
