@@ -1,6 +1,6 @@
+import { parseVeCedula } from './ve-cedula.js';
 import { z } from 'zod';
 import { CURRENCY_CODES, type CurrencyCode } from '@fluvia/money';
-import { parseVeCedula } from './ve-cedula.js';
 
 /**
  * DTOs de entrada del dominio identity. Todos `.strict()`:
