@@ -47,6 +47,15 @@ describe('formatMoney', () => {
     expect(formatMoney(huge, 'en-US')).toBe('$90,071,992,547,409.93');
   });
 
+  it('falla en vez de mostrar «∞» cuando el monto excede el rango de Intl', () => {
+    // 308 cifras enteras aún se formatean exactas; 309 se convertirían en ∞.
+    const largest = Money.of(10n ** 310n - 1n, 'USD');
+    // 308 = 2 + 102 grupos de 3.
+    expect(formatMoney(largest, 'en-US')).toBe(`$99${',999'.repeat(102)}.99`);
+    expect(() => formatMoney(Money.of(10n ** 311n, 'USD'), 'en-US')).toThrow(RangeError);
+    expect(() => formatMoney(Money.of(-(10n ** 311n), 'USD'), 'es-VE')).toThrow(RangeError);
+  });
+
   it('el signo negativo va siempre delante, en todos los locales', () => {
     const refund = Money.of(-123450n, 'USD');
     // CLDR pondría «USD-1.234,50» en es-VE; normalizamos.

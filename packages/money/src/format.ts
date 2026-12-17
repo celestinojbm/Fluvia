@@ -73,6 +73,11 @@ export function formatMoney(money: Money, locale: string): string {
   // Intl.NumberFormat acepta una cadena decimal y la formatea sin pasar por
   // `number` (ES2023). Los tipos de ES2022 solo declaran number | bigint.
   const parts = formatter.formatToParts(money.abs().toDecimalString() as unknown as number);
+  // Por encima del rango de `number` (~1,8e308) ECMA-402 convierte la cadena en
+  // ±∞ y Intl devolvería «$∞»: mostrar un importe falso es peor que fallar.
+  if (parts.some((part) => part.type === 'infinity' || part.type === 'nan')) {
+    throw new RangeError('formatMoney: amount exceeds the displayable range');
+  }
   const body = joinParts(parts, locale, money.currency);
   return money.isNegative() ? `-${body}` : body;
 }
