@@ -23,8 +23,7 @@ describe('parseVeCedula — normalización', () => {
     ['V 1.234.567', 'V1234567'],
     // Ceros a la izquierda (como en el RIF V-01234567-x): se quitan.
     ['V-01234567', 'V1234567'],
-    ['V00000000012345678', null], // 17 dígitos: ni con ceros es una cédula plausible
-    ['V000012345678', 'V12345678'],
+    ['V-00123456', 'V123456'],
   ])('%j → %j', (raw, expected) => {
     expect(parseVeCedula(raw)).toBe(expected);
   });
@@ -40,6 +39,13 @@ describe('parseVeCedula — normalización', () => {
     'V000', // solo ceros
     'V123456789', // 9 dígitos: casi siempre un RIF pegado
     'V-12345678-9', // RIF de persona natural, no cédula
+    // RIF de cédula < 10 millones: lleva un cero de relleno. Quitar el cero antes
+    // de medir lo convertiría en la cédula de OTRA persona (V12345678).
+    'V-01234567-8',
+    'V012345678',
+    'E-08123456-1',
+    'V000012345678', // más de 8 dígitos aunque sean ceros
+    'V00000000012345678',
     'V12345O78', // O por 0
     'V１２３４５６７８', // dígitos de ancho completo
     'V12,345,678', // coma no es separador de miles en VE

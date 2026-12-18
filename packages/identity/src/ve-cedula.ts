@@ -9,6 +9,9 @@
  * la cédula rellenada a 8 dígitos más un dígito verificador (`V-01234567-8`),
  * así que una cédula nunca pasa de 8 dígitos. Un valor de 9 dígitos casi
  * siempre es un RIF pegado sin separadores, y se rechaza en vez de truncarlo.
+ * El tope de 8 se mide ANTES de quitar los ceros: el RIF `V-01234567-8` es la
+ * cédula V1234567, y quitar el cero primero lo convertiría en V12345678, la
+ * cédula de otra persona.
  *
  * La cédula NO tiene dígito verificador: este parser solo detecta errores
  * groseros (letra ausente, letras en el número, longitud imposible). No
@@ -32,7 +35,8 @@ const SEPARATORS_RE = /[\s.-]/g;
 export function parseVeCedula(raw: string): string | null {
   if (typeof raw !== 'string') return null;
   const compact = raw.trim().toUpperCase().replace(SEPARATORS_RE, '');
-  const m = /^([VE])([0-9]{1,12})$/.exec(compact);
+  // 1 a 8 dígitos tal como vienen, ceros incluidos (ver arriba: RIF con cero).
+  const m = /^([VE])([0-9]{1,8})$/.exec(compact);
   if (!m) return null;
   const digits = m[2]!.replace(/^0+/, '');
   const canonical = `${m[1]}${digits}`;
