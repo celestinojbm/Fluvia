@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CSRF_HEADER, CSRF_HEADER_VALUE } from '../app/lib/csrf-header';
 import { POST as signupPOST } from '../app/api/signup/route';
+import golden from '../../api/test/golden/error-catalog.v1.json';
 
 /**
  * F6.5C1 — BFF `POST /api/signup` (proxy hacia /v1/auth/register-sandbox).
@@ -120,6 +121,143 @@ describe('camino legitimo', () => {
     expect((await res.json()).error.code).toBe('validation_error');
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+// ── Contrato estricto con el backend (F6.5C1-P3-001) ─────────────────────────
+
+const OK_BODY = { registered: true, email_verified: true };
+const BAD_GATEWAY = { ok: false, error: { code: 'internal_error' } };
+
+function backendReplies(status: number, body: unknown, headers?: Record<string, string>): void {
+  const payload = body === null || typeof body === 'string' ? body : JSON.stringify(body);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(new Response(payload, { status, headers })))
+  );
+}
+
+async function expectBadGateway(): Promise<string> {
+  const res = await signupPOST(signupRequest({}));
+  expect(res.status).toBe(502);
+  const text = await res.text();
+  expect(JSON.parse(text)).toEqual(BAD_GATEWAY);
+  expect(res.headers.get('set-cookie')).toBeNull();
+  expect(res.headers.get('location')).toBeNull();
+  return text;
+}
+
+describe('exito: SOLO 201 exacto con el body contractual', () => {
+  for (const status of [200, 202, 203, 206]) {
+    it(`${status} con body valido => 502 (jamas "cuenta creada")`, async () => {
+      backendReplies(status, OK_BODY);
+      await expectBadGateway();
+    });
+  }
+
+  it('204 sin body => 502', async () => {
+    backendReplies(204, null);
+    await expectBadGateway();
+  });
+
+  const badBodies: Array<{ name: string; body: unknown }> = [
+    { name: 'vacio', body: '' },
+    { name: 'no JSON', body: '<html>proxy</html>' },
+    { name: 'JSON null', body: 'null' },
+    { name: 'objeto vacio', body: {} },
+    { name: 'registered ausente', body: { email_verified: true } },
+    { name: 'registered false', body: { registered: false, email_verified: true } },
+    { name: 'registered no boolean', body: { registered: 'true', email_verified: true } },
+    { name: 'email_verified ausente', body: { registered: true } },
+    { name: 'email_verified false', body: { registered: true, email_verified: false } },
+    {
+      name: 'contrato de /v1/auth/register (verificacion pendiente)',
+      body: { user_id: 'u1', email_verification: 'pending' },
+    },
+  ];
+  for (const { name, body } of badBodies) {
+    it(`201 con body ${name} => 502`, async () => {
+      backendReplies(201, body);
+      await expectBadGateway();
+    });
+  }
+
+  it('redirect del backend => 502, sin seguirlo ni reflejar Location', async () => {
+    backendReplies(307, null, { location: 'http://interno.local/x' });
+    await expectBadGateway();
+    const [, init] = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    // Con 'follow', un 307 reenviaria email y password al destino.
+    expect(init.redirect).toBe('manual');
+  });
+
+  it('backend inalcanzable => 502', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('ECONNREFUSED 10.0.0.1')))
+    );
+    expect(await expectBadGateway()).not.toContain('ECONNREFUSED');
+  });
+});
+
+describe('errores: allowlist cerrada por par code/status', () => {
+  const contractual: Array<[code: string, status: number]> = [
+    ['validation_error', 400],
+    ['not_found', 404],
+    ['email_taken', 409],
+    ['card_data_not_allowed', 422],
+    ['rate_limited', 429],
+    ['internal_error', 500],
+  ];
+
+  for (const [code, status] of contractual) {
+    it(`${code}/${status} => se conserva`, async () => {
+      backendReplies(status, { error: { code, message: 'DETALLE-INTERNO' } });
+      const res = await signupPOST(signupRequest({}));
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ ok: false, error: { code } });
+    });
+
+    it(`${code} con un status que no es el suyo => 502`, async () => {
+      backendReplies(418, { error: { code } });
+      await expectBadGateway();
+    });
+  }
+
+  it('los pares coinciden con el catalogo golden del API', () => {
+    const catalog: Record<string, { status: number }> = golden.catalog;
+    for (const [code, status] of contractual) {
+      expect(catalog[code]?.status, code).toBe(status);
+    }
+  });
+
+  const rejected: Array<{ name: string; status: number; body: unknown }> = [
+    { name: 'code desconocido', status: 400, body: { error: { code: 'LEAK_pg_23505' } } },
+    { name: 'code de otra ruta', status: 401, body: { error: { code: 'invalid_session' } } },
+    { name: 'code heredado de Object', status: 400, body: { error: { code: 'constructor' } } },
+    { name: 'code no string', status: 400, body: { error: { code: 42 } } },
+    { name: 'sin error', status: 409, body: {} },
+    { name: 'body JSON null', status: 500, body: 'null' },
+    { name: 'body no JSON', status: 503, body: '<html>LEAK</html>' },
+  ];
+  for (const { name, status, body } of rejected) {
+    it(`${name} (${status}) => 502 sin reflejarse`, async () => {
+      backendReplies(status, body);
+      expect(await expectBadGateway()).not.toContain('LEAK');
+    });
+  }
+});
+
+describe('body del navegador que no es un objeto', () => {
+  for (const body of ['null', '5', '"x"', '[]', '{roto']) {
+    it(`${body} => 400 validation_error SIN llamar al backend`, async () => {
+      const res = await signupPOST(signupRequest({}, body));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe('validation_error');
+      expect(fetch).not.toHaveBeenCalled();
+    });
+  }
 });
 
 describe('matriz CSRF: todo rechazo => 403, backend intacto, body sin procesar', () => {
