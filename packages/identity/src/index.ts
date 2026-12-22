@@ -6,6 +6,22 @@ export {
   type OnboardingOrganizationResult,
 } from './platform.js';
 export {
+  ConsentService,
+  ConsentPaymentIntentNotFoundError,
+  RecordConsentSchema,
+  consentDocumentSha256,
+  CONSENT_DOCUMENT_KINDS,
+  CONSENT_CHANNELS,
+  CONSENT_SUBJECT_DELETED_SQLSTATE,
+  CONSENT_DOCUMENT_VERSION_RE,
+  CONSENT_DOCUMENT_LOCALE_RE,
+  CONSENT_DOCUMENT_SHA256_RE,
+  type ConsentDocumentKind,
+  type ConsentChannel,
+  type ConsentRecordDto,
+  type RecordConsentInput,
+} from './consents.js';
+export {
   IdentityService,
   merchantCreationLockKey,
   type OrganizationDto,
