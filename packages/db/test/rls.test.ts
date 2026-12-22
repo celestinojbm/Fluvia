@@ -82,8 +82,30 @@ describe('database-level immutability (Directiva A.4)', () => {
   });
 
   it('TRUNCATE is forbidden', async () => {
-    await expect(ctx.admin.query('TRUNCATE ledger_entries')).rejects.toThrow(/FLUVIA_IMMUTABLE/);
-  });
+    // TRUNCATE pide ACCESS EXCLUSIVE ANTES de que el trigger lo rechace. Si otro
+    // archivo (corren en paralelo) tiene una tx abierta sobre ledger_entries, el
+    // TRUNCATE en cola bloquea a todo lector posterior; en ledger-hash-chain esa
+    // tx solo cierra tras una lectura propia => interbloqueo entre tests que
+    // Postgres no ve. Con lock_timeout corto el TRUNCATE suelta la cola y reintenta.
+    const client = await ctx.admin.connect();
+    let error: { code?: string; message: string } | undefined;
+    try {
+      for (let i = 0; i < 40; i += 1) {
+        await client.query('BEGIN');
+        await client.query("SET LOCAL lock_timeout = '200ms'");
+        error = await client.query('TRUNCATE ledger_entries').then(
+          () => undefined,
+          (err: Error & { code?: string }) => err
+        );
+        await client.query('ROLLBACK');
+        if (error?.code !== '55P03') break; // lock_not_available: reintentar
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    } finally {
+      client.release();
+    }
+    expect(error?.message).toMatch(/FLUVIA_IMMUTABLE/);
+  }, 20_000);
 
   it('UPDATE on ledger_entries is forbidden (append-only ledger)', async () => {
     // No necesitamos filas: un UPDATE masivo debe fallar en cuanto toque una.
