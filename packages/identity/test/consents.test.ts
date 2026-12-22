@@ -358,6 +358,23 @@ describe('motor: guard FV457, CHECK de sujeto e inmutabilidad', () => {
     ).rejects.toMatchObject({ code: 'FV457' });
   });
 
+  it('accepted_at is ALWAYS the engine clock: an explicit value is ignored, for app and admin', async () => {
+    const customerId = await newCustomer(org);
+    const forged = `INSERT INTO consent_records (tenant_id, customer_id, document_kind,
+         document_version, document_locale, document_sha256, channel, accepted_at)
+       VALUES ($1, $2, 'terms_of_service', 'v1', 'es-VE', $3, 'api', $4)
+       RETURNING accepted_at = now() AS engine_clock`;
+    for (const at of ['2020-01-01T00:00:00Z', '2099-01-01T00:00:00Z']) {
+      const params = [org, customerId, TERMS_SHA, at];
+      const app = await withTenantTransaction(ctx.app, org, (c) =>
+        c.query<{ engine_clock: boolean }>(forged, params)
+      );
+      expect(app.rows[0]!.engine_clock, `app ${at}`).toBe(true);
+      const admin = await ctx.admin.query<{ engine_clock: boolean }>(forged, params);
+      expect(admin.rows[0]!.engine_clock, `admin ${at}`).toBe(true);
+    }
+  });
+
   it('the subject CHECK holds even for admin (terms without customer, disclosure without intent)', async () => {
     await expect(
       ctx.admin.query(

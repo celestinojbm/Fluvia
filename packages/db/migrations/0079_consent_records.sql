@@ -19,7 +19,9 @@
 --                         cambió después; sin el hash, «versión 3» no prueba
 --                         nada si alguien edita el archivo;
 --   * channel           — hosted_checkout | dashboard | api;
---   * accepted_at       — reloj del MOTOR (now()), nunca del cliente.
+--   * accepted_at       — reloj del MOTOR (now()), nunca del cliente: el guard lo
+--                         sella en cada INSERT (un DEFAULT solo no basta: quien
+--                         inserta podría dar otra fecha y antedatar la prueba).
 -- No se guarda IP ni user agent: son PII y su retención depende de Legal
 -- (pregunta 12). Si el dictamen los exige, se añaden en otra migración.
 --
@@ -72,6 +74,8 @@ CREATE INDEX consent_records_intent_idx
 -- Guard: no se acepta nada en nombre de un customer dado de baja. INVOKER: con
 -- fluvia_app lee el customer a través de RLS (mismo tenant que la fila nueva;
 -- la FK compuesta ya impide otro tenant).
+-- Además sella accepted_at con el reloj del motor, para todo rol. pg_restore no
+-- se ve afectado: carga los datos antes de crear los triggers.
 -- ----------------------------------------------------------------------------
 CREATE FUNCTION fluvia_consent_records_subject_guard() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
@@ -83,6 +87,7 @@ BEGIN
     RAISE EXCEPTION 'consent_records: customer % is deleted or erased', NEW.customer_id
       USING ERRCODE = 'FV457';
   END IF;
+  NEW.accepted_at := now();
   RETURN NEW;
 END;
 $$;
