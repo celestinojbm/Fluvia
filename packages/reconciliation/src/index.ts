@@ -176,24 +176,24 @@ export class ReconciliationService {
         const report = await this.loadOpenReport(c, reportId);
 
         const res = await c.query<{ status: ReconciliationStatus }>(
-          `WITH ledger AS (
-           SELECT provider_ref, amount, intent_id
+          `WITH charges AS (
+           -- La moneda del reporte va primero: un cobro en otra moneda solo queda
+           -- con rn = 1 si no hay ninguno en ella (desempate: el más antiguo).
+           SELECT provider_ref, amount, currency, intent_id,
+             currency <> $3 AS is_foreign,
+             row_number() OVER (
+               PARTITION BY provider_ref ORDER BY currency <> $3, resolved_at, id
+             ) AS rn
            FROM payment_attempts
            WHERE tenant_id = $1 AND provider = $2 AND status = 'succeeded'
-             AND provider_ref IS NOT NULL AND currency = $3
+             AND provider_ref IS NOT NULL
              AND resolved_at >= $4 AND resolved_at < $5
+         ),
+         ledger AS (
+           SELECT * FROM charges WHERE NOT is_foreign OR rn = 1
          ),
          lines AS (
            SELECT provider_ref, amount FROM settlement_lines WHERE report_id = $6
-         ),
-         cross_currency AS (
-           SELECT DISTINCT ON (pa.provider_ref)
-             pa.provider_ref, pa.amount, pa.currency, pa.intent_id
-           FROM lines l JOIN payment_attempts pa ON pa.provider_ref = l.provider_ref
-           WHERE pa.tenant_id = $1 AND pa.provider = $2 AND pa.status = 'succeeded'
-             AND pa.currency <> $3
-             AND pa.resolved_at >= $4 AND pa.resolved_at < $5
-           ORDER BY pa.provider_ref, pa.resolved_at, pa.id
          )
          INSERT INTO reconciliation_entries
            (report_id, tenant_id, provider, provider_ref, status,
@@ -201,17 +201,17 @@ export class ReconciliationService {
          SELECT $6, $1, $2,
            COALESCE(l.provider_ref, g.provider_ref),
            CASE
-             WHEN x.provider_ref IS NOT NULL THEN 'currency_mismatch'
              WHEN g.provider_ref IS NULL THEN 'missing_in_ledger'
+             WHEN g.is_foreign THEN 'currency_mismatch'
              WHEN l.provider_ref IS NULL THEN 'missing_at_provider'
              WHEN g.amount = l.amount THEN 'matched'
              ELSE 'amount_mismatch'
            END,
-           COALESCE(g.amount, x.amount), l.amount,
-           COALESCE(g.intent_id, x.intent_id), x.currency
+           g.amount, l.amount, g.intent_id,
+           CASE WHEN g.is_foreign THEN g.currency END
          FROM lines l FULL OUTER JOIN ledger g ON g.provider_ref = l.provider_ref
-         LEFT JOIN cross_currency x
-           ON g.provider_ref IS NULL AND x.provider_ref = l.provider_ref
+         -- Un cobro en otra moneda que este reporte no menciona no es asunto suyo.
+         WHERE l.provider_ref IS NOT NULL OR NOT g.is_foreign
          RETURNING status`,
           [
             tenantId,

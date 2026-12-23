@@ -108,37 +108,28 @@ BEGIN
     FROM settlement_lines sl
     JOIN due d ON d.id = sl.report_id
   ),
-  ledger AS (
+  charges AS (
     -- Lo que Fluvia CREE liquidado: intentos succeeded con provider_ref dentro
-    -- del periodo, mismo proveedor/moneda (idéntico al motor per-tenant).
-    SELECT d.id AS report_id, pa.provider_ref, pa.amount, pa.intent_id
+    -- del periodo, mismo tenant/proveedor, en CUALQUIER moneda. El orden pone
+    -- primero la moneda del reporte: un cobro en otra moneda solo queda con rn = 1
+    -- si no hay ninguno en ella (desempate determinista: el más antiguo).
+    SELECT d.id AS report_id, pa.provider_ref, pa.amount, pa.currency, pa.intent_id,
+      pa.currency <> d.currency AS is_foreign,
+      row_number() OVER (
+        PARTITION BY d.id, pa.provider_ref
+        ORDER BY pa.currency <> d.currency, pa.resolved_at, pa.id
+      ) AS rn
     FROM due d
     JOIN payment_attempts pa
       ON pa.tenant_id = d.tenant_id
      AND pa.provider = d.provider
-     AND pa.currency = d.currency
      AND pa.status = 'succeeded'
      AND pa.provider_ref IS NOT NULL
      AND pa.resolved_at >= d.period_start
      AND pa.resolved_at < d.period_end
   ),
-  cross_currency AS (
-    -- Líneas sin contraparte en la moneda del reporte cuya referencia SÍ tiene un
-    -- cobro `succeeded` en OTRA moneda (mismo tenant/proveedor/periodo).
-    -- DISTINCT ON: a lo sumo una fila por referencia, con desempate determinista.
-    SELECT DISTINCT ON (d.id, pa.provider_ref)
-      d.id AS report_id, pa.provider_ref, pa.amount, pa.currency, pa.intent_id
-    FROM due d
-    JOIN lines l ON l.report_id = d.id
-    JOIN payment_attempts pa
-      ON pa.tenant_id = d.tenant_id
-     AND pa.provider = d.provider
-     AND pa.provider_ref = l.provider_ref
-     AND pa.currency <> d.currency
-     AND pa.status = 'succeeded'
-     AND pa.resolved_at >= d.period_start
-     AND pa.resolved_at < d.period_end
-    ORDER BY d.id, pa.provider_ref, pa.resolved_at, pa.id
+  ledger AS (
+    SELECT * FROM charges WHERE NOT is_foreign OR rn = 1
   ),
   classified AS (
     INSERT INTO reconciliation_entries
@@ -148,20 +139,19 @@ BEGIN
       d.id, d.tenant_id, d.provider,
       COALESCE(l.provider_ref, g.provider_ref),
       CASE
-        WHEN x.provider_ref IS NOT NULL THEN 'currency_mismatch'
         WHEN g.provider_ref IS NULL THEN 'missing_in_ledger'
+        WHEN g.is_foreign THEN 'currency_mismatch'
         WHEN l.provider_ref IS NULL THEN 'missing_at_provider'
         WHEN g.amount = l.amount THEN 'matched'
         ELSE 'amount_mismatch'
       END,
-      COALESCE(g.amount, x.amount), l.amount, COALESCE(g.intent_id, x.intent_id), x.currency
+      g.amount, l.amount, g.intent_id, CASE WHEN g.is_foreign THEN g.currency END
     FROM lines l
     FULL OUTER JOIN ledger g
       ON g.report_id = l.report_id AND g.provider_ref = l.provider_ref
-    LEFT JOIN cross_currency x
-      ON g.provider_ref IS NULL
-     AND x.report_id = l.report_id AND x.provider_ref = l.provider_ref
     JOIN due d ON d.id = COALESCE(l.report_id, g.report_id)
+    -- Un cobro en otra moneda que este reporte no menciona no es asunto suyo.
+    WHERE l.provider_ref IS NOT NULL OR NOT g.is_foreign
     RETURNING status
   ),
   marked AS (
