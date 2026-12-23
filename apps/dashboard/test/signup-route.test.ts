@@ -206,6 +206,7 @@ describe('errores: allowlist cerrada por par code/status', () => {
     ['validation_error', 400],
     ['not_found', 404],
     ['email_taken', 409],
+    ['payload_too_large', 413],
     ['card_data_not_allowed', 422],
     ['rate_limited', 429],
     ['internal_error', 500],

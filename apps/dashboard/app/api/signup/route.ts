@@ -32,6 +32,8 @@ const SIGNUP_ERROR_STATUS: Record<string, number> = {
   // Fuera de local/test la ruta del API no existe.
   not_found: 404,
   email_taken: 409,
+  // bodyLimit del API (1 MiB): es un error del cliente, no un fallo del backend.
+  payload_too_large: 413,
   // Guard PCI del API (TM-06): una contraseña con forma de PAN.
   card_data_not_allowed: 422,
   rate_limited: 429,
