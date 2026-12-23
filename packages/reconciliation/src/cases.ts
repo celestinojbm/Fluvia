@@ -44,6 +44,9 @@ export interface OperationalCaseDto {
   discrepancyStatus: string | null;
   ledgerAmount: string | null;
   providerAmount: string | null;
+  /** Moneda de cada monto; null sin monto o en casos anteriores a 0080. */
+  ledgerCurrency: string | null;
+  providerCurrency: string | null;
   assigneeUserId: string | null;
   resolution: string | null;
   resolvedByUserId: string | null;
@@ -71,6 +74,8 @@ interface CaseRow {
   discrepancy_status: string | null;
   ledger_amount: string | null;
   provider_amount: string | null;
+  ledger_currency: string | null;
+  provider_currency: string | null;
   assignee_user_id: string | null;
   resolution: string | null;
   resolved_by_user_id: string | null;
@@ -82,6 +87,7 @@ interface CaseRow {
 
 const CASE_COLUMNS = `id, case_type, severity, status, reconciliation_entry_id, report_id,
   provider, provider_ref, discrepancy_status, ledger_amount::text, provider_amount::text,
+  ledger_currency, provider_currency,
   assignee_user_id, resolution, resolved_by_user_id, version, created_at, acknowledged_at, resolved_at`;
 
 function toDto(r: CaseRow): OperationalCaseDto {
@@ -97,6 +103,8 @@ function toDto(r: CaseRow): OperationalCaseDto {
     discrepancyStatus: r.discrepancy_status,
     ledgerAmount: r.ledger_amount,
     providerAmount: r.provider_amount,
+    ledgerCurrency: r.ledger_currency,
+    providerCurrency: r.provider_currency,
     assigneeUserId: r.assignee_user_id,
     resolution: r.resolution,
     resolvedByUserId: r.resolved_by_user_id,

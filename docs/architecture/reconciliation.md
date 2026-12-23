@@ -30,6 +30,8 @@ Cada discrepancia crea un `reconciliation_item` → `operational_case` con sever
 
 **F4-03c-ii** expone esta operación en el **panel** (`apps/dashboard`): enlace «Casos» → lista filtrable por estado → detalle del caso con la discrepancia ledger/proveedor, la tabla de ajustes y las acciones (acknowledge/resolve del caso; propose/**approve**/reject del ajuste). Las acciones son islas cliente que POSTean a route handlers server-side; estos reenvían la cookie httpOnly `fluvia_session` como `Bearer` (el navegador nunca sostiene el token) — el mismo patrón que el reenvío de webhooks `dead` (F3-09b-iii). El **four-eyes se hace visible**: aprobar el propio ajuste devuelve 409 `four_eyes_required`, que el proxy transmite tal cual y la UI muestra como un mensaje específico (no un error genérico); las acciones solo aparecen para roles con `reconciliation:manage` (hint de UX — el API decide). i18n es/en y WCAG AA, con tests CI-gated (jsdom + axe); el E2E de navegador full-stack es local. Con esto **F4-03c queda completo**.
 
+**Conciliación por moneda (#84, 0080)**: un reporte es de UNA moneda y solo casa cobros en esa moneda. Si una línea no tiene contraparte pero su referencia sí se cobró en OTRA moneda (mismo tenant, proveedor y periodo), es `currency_mismatch` → caso **critical**, con la moneda de cada lado (`ledger_currency` / `provider_currency`). Los montos no se restan ni se convierten. Si el cobro también debía salir en el reporte de su propia moneda, ese reporte lo marcará además como `missing_at_provider`: son dos casos del mismo hecho.
+
 ## 4. Cadencia
 
 - Continua: invariantes internas y drift de proyecciones (alerta < 5 min).

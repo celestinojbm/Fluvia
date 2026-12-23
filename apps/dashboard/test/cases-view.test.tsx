@@ -168,3 +168,35 @@ describe('CaseDetail — visibilidad de acciones por rol/estado', () => {
     expect(results.violations.map((v) => v.id)).toEqual([]);
   });
 });
+
+describe('CaseDetail — moneda de la evidencia (#84)', () => {
+  const fx = {
+    discrepancy_status: 'currency_mismatch',
+    ledger_amount: 10_000,
+    ledger_currency: 'USD',
+    provider_amount: 365_000,
+    provider_currency: 'VES',
+  };
+  const show = (over: Partial<OperationalCaseDetail>) =>
+    render(
+      <CaseDetail kase={detail(over)} orgId="o1" locale="en" canManage signOutHref="/logout" />
+    );
+
+  it('names both currencies and seeds the adjustment with the currency of its amount', () => {
+    show(fx);
+    expect(screen.getByText('$100.00')).toBeInTheDocument();
+    expect(screen.getByText(/VES\s?3,650\.00/)).toBeInTheDocument();
+    expect(document.querySelector<HTMLInputElement>('#adj-amount')!.value).toBe('365000');
+    expect(document.querySelector<HTMLInputElement>('#adj-currency')!.value).toBe('VES');
+  });
+
+  it('uses the ledger currency when only the ledger side has an amount', () => {
+    show({ ...fx, provider_amount: null, provider_currency: null });
+    expect(document.querySelector<HTMLInputElement>('#adj-currency')!.value).toBe('USD');
+  });
+
+  it('a case older than 0080 has no currency: bare minor units, no guess', () => {
+    show({ ledger_amount: 12_345 });
+    expect(screen.getByText('12,345')).toBeInTheDocument();
+  });
+});

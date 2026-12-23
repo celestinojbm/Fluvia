@@ -87,6 +87,7 @@ describe('conciliación', () => {
     expect(summary).toEqual({
       matched: 1,
       amount_mismatch: 1,
+      currency_mismatch: 0,
       missing_at_provider: 1, // ref_only_ledger
       missing_in_ledger: 1, // ref_only_provider
     });
@@ -104,6 +105,106 @@ describe('conciliación', () => {
     // El de fuera de periodo no aparece.
     const all = await service.listEntries(org, report.id, { limit: 500 });
     expect(all.map((e) => e.providerRef)).not.toContain('ref_out_of_period');
+  });
+
+  it('flags a charge settled in ANOTHER currency as currency_mismatch, not missing_in_ledger (#84)', async () => {
+    // Mismo número en las dos monedas: 100,00 USD no es 100,00 VES.
+    const ref = `fx_${randomUUID().slice(0, 8)}`;
+    await seedSucceededAttempt(ref, 10_000, IN_PERIOD, 'USD');
+    const report = await service.createReport(org, {
+      provider: 'mock',
+      currency: 'VES',
+      periodStart: PERIOD_START,
+      periodEnd: PERIOD_END,
+    });
+    await service.addLines(org, report.id, [
+      { providerRef: ref, amount: 10_000n, settledAt: IN_PERIOD },
+    ]);
+
+    expect(await service.reconcile(org, report.id)).toEqual({
+      matched: 0,
+      amount_mismatch: 0,
+      currency_mismatch: 1,
+      missing_in_ledger: 0,
+      missing_at_provider: 0,
+    });
+    const [entry] = await service.listEntries(org, report.id, { status: 'currency_mismatch' });
+    expect(entry).toMatchObject({
+      providerRef: ref,
+      ledgerAmount: '10000',
+      ledgerCurrency: 'USD',
+      providerAmount: '10000',
+    });
+    const intent = await ctx.admin.query(
+      'SELECT intent_id FROM payment_attempts WHERE tenant_id = $1 AND provider_ref = $2',
+      [org, ref]
+    );
+    expect(entry!.paymentIntentId).toBe(intent.rows[0].intent_id);
+  });
+
+  it('never reveals a charge of another tenant, provider or status as currency_mismatch', async () => {
+    const ref = `fxiso_${randomUUID().slice(0, 8)}`;
+    const other = await ctx.createTenant(`RECON-FX ${randomUUID().slice(0, 8)}`);
+    await seedSucceededAttempt(ref, 10_000, IN_PERIOD, 'USD'); // del tenant `org`
+    const reconcileFor = async (tenant: string, provider: string, line: string) => {
+      const report = await service.createReport(tenant, {
+        provider,
+        currency: 'VES',
+        periodStart: PERIOD_START,
+        periodEnd: PERIOD_END,
+      });
+      await service.addLines(tenant, report.id, [
+        { providerRef: line, amount: 10_000n, settledAt: IN_PERIOD },
+      ]);
+      await service.reconcile(tenant, report.id);
+      return service.listEntries(tenant, report.id);
+    };
+    const missing = [
+      expect.objectContaining({
+        status: 'missing_in_ledger',
+        ledgerAmount: null,
+        ledgerCurrency: null,
+        paymentIntentId: null,
+      }),
+    ];
+    expect(await reconcileFor(other, 'mock', ref)).toEqual(missing);
+    expect(await reconcileFor(org, 'otro-proveedor', ref)).toEqual(missing);
+
+    // Un intento que NO capturó dinero no es contraparte de una liquidación.
+    const failedRef = `fxfail_${randomUUID().slice(0, 8)}`;
+    const intent = await ctx.admin.query(
+      `INSERT INTO payment_intents (tenant_id, merchant_id, amount, currency, capture_method)
+       VALUES ($1, $2, 10000, 'USD', 'automatic') RETURNING id`,
+      [org, merchant]
+    );
+    await ctx.admin.query(
+      `INSERT INTO payment_attempts
+         (tenant_id, intent_id, attempt_number, provider, provider_ref, status, amount, currency, resolved_at)
+       VALUES ($1, $2, 1, 'mock', $3, 'failed', 10000, 'USD', $4)`,
+      [org, intent.rows[0].id, failedRef, IN_PERIOD]
+    );
+    expect(await reconcileFor(org, 'mock', failedRef)).toEqual(missing);
+  });
+
+  it('the engine rejects a currency_mismatch without evidence, and a stray ledger_currency', async () => {
+    const report = await service.createReport(org, {
+      provider: 'mock',
+      currency: 'VES',
+      periodStart: PERIOD_START,
+      periodEnd: PERIOD_END,
+    });
+    const insert = (status: string, ledger: number | null, currency: string | null) =>
+      ctx.admin.query(
+        `INSERT INTO reconciliation_entries
+           (report_id, tenant_id, provider, provider_ref, status, ledger_amount,
+            provider_amount, payment_intent_id, ledger_currency)
+         VALUES ($1, $2, 'mock', $3, $4, $5, 100, $6, $7)`,
+        [report.id, org, randomUUID(), status, ledger, randomUUID(), currency]
+      );
+    const violation = { code: '23514', constraint: 'reconciliation_entries_currency_ck' };
+    await expect(insert('currency_mismatch', 100, null)).rejects.toMatchObject(violation);
+    await expect(insert('currency_mismatch', null, 'USD')).rejects.toMatchObject(violation);
+    await expect(insert('matched', 100, 'USD')).rejects.toMatchObject(violation);
   });
 
   it('addLines is idempotent per (report, provider_ref)', async () => {

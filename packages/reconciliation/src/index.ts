@@ -13,6 +13,7 @@ export * from './adjustments.js';
 export const RECONCILIATION_STATUSES = [
   'matched',
   'amount_mismatch',
+  'currency_mismatch',
   'missing_in_ledger',
   'missing_at_provider',
 ] as const;
@@ -71,6 +72,8 @@ export interface ReconciliationEntryDto {
   providerRef: string;
   status: ReconciliationStatus;
   ledgerAmount: string | null;
+  /** Moneda del cobro si NO es la del reporte (`currency_mismatch`); si no, null. */
+  ledgerCurrency: string | null;
   providerAmount: string | null;
   paymentIntentId: string | null;
 }
@@ -102,6 +105,7 @@ function toReportDto(r: ReportRow): SettlementReportDto {
 const emptySummary = (): ReconciliationSummary => ({
   matched: 0,
   amount_mismatch: 0,
+  currency_mismatch: 0,
   missing_in_ledger: 0,
   missing_at_provider: 0,
 });
@@ -160,7 +164,8 @@ export class ReconciliationService {
   /**
    * Concilia un reporte `open`: FULL OUTER JOIN entre las líneas del proveedor y
    * los intentos `succeeded` del tenant (mismo proveedor/moneda, dentro del
-   * periodo), clasifica cada referencia y persiste `reconciliation_entries` +
+   * periodo), y una línea sin contraparte cuya referencia se cobró en OTRA moneda
+   * es `currency_mismatch` (montos no comparables). Clasifica cada referencia y persiste `reconciliation_entries` +
    * marca el reporte `reconciled`. Todo en UNA transacción.
    */
   async reconcile(tenantId: string, reportId: string): Promise<ReconciliationSummary> {
@@ -171,29 +176,42 @@ export class ReconciliationService {
         const report = await this.loadOpenReport(c, reportId);
 
         const res = await c.query<{ status: ReconciliationStatus }>(
-          `WITH ledger AS (
-           SELECT provider_ref, amount, intent_id
+          `WITH charges AS (
+           -- La moneda del reporte va primero: un cobro en otra moneda solo queda
+           -- con rn = 1 si no hay ninguno en ella (desempate: el más antiguo).
+           SELECT provider_ref, amount, currency, intent_id,
+             currency <> $3 AS is_foreign,
+             row_number() OVER (
+               PARTITION BY provider_ref ORDER BY currency <> $3, resolved_at, id
+             ) AS rn
            FROM payment_attempts
            WHERE tenant_id = $1 AND provider = $2 AND status = 'succeeded'
-             AND provider_ref IS NOT NULL AND currency = $3
+             AND provider_ref IS NOT NULL
              AND resolved_at >= $4 AND resolved_at < $5
+         ),
+         ledger AS (
+           SELECT * FROM charges WHERE NOT is_foreign OR rn = 1
          ),
          lines AS (
            SELECT provider_ref, amount FROM settlement_lines WHERE report_id = $6
          )
          INSERT INTO reconciliation_entries
            (report_id, tenant_id, provider, provider_ref, status,
-            ledger_amount, provider_amount, payment_intent_id)
+            ledger_amount, provider_amount, payment_intent_id, ledger_currency)
          SELECT $6, $1, $2,
            COALESCE(l.provider_ref, g.provider_ref),
            CASE
              WHEN g.provider_ref IS NULL THEN 'missing_in_ledger'
+             WHEN g.is_foreign THEN 'currency_mismatch'
              WHEN l.provider_ref IS NULL THEN 'missing_at_provider'
              WHEN g.amount = l.amount THEN 'matched'
              ELSE 'amount_mismatch'
            END,
-           g.amount, l.amount, g.intent_id
+           g.amount, l.amount, g.intent_id,
+           CASE WHEN g.is_foreign THEN g.currency END
          FROM lines l FULL OUTER JOIN ledger g ON g.provider_ref = l.provider_ref
+         -- Un cobro en otra moneda que este reporte no menciona no es asunto suyo.
+         WHERE l.provider_ref IS NOT NULL OR NOT g.is_foreign
          RETURNING status`,
           [
             tenantId,
@@ -270,10 +288,11 @@ export class ReconciliationService {
         provider_ref: string;
         status: ReconciliationStatus;
         ledger_amount: string | null;
+        ledger_currency: string | null;
         provider_amount: string | null;
         payment_intent_id: string | null;
       }>(
-        `SELECT provider_ref, status, ledger_amount::text, provider_amount::text, payment_intent_id
+        `SELECT provider_ref, status, ledger_amount::text, ledger_currency, provider_amount::text, payment_intent_id
          FROM reconciliation_entries
          WHERE report_id = $1 AND ($2::text IS NULL OR status = $2)
          ORDER BY status, provider_ref
@@ -284,6 +303,7 @@ export class ReconciliationService {
         providerRef: r.provider_ref,
         status: r.status,
         ledgerAmount: r.ledger_amount,
+        ledgerCurrency: r.ledger_currency,
         providerAmount: r.provider_amount,
         paymentIntentId: r.payment_intent_id,
       }));
