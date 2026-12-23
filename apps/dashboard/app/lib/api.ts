@@ -112,7 +112,7 @@ type ListBody = { data?: Record<string, unknown>[] };
 
 // --- conciliación (F4-01c) ---
 export type ReconciliationStatus =
-  'matched' | 'amount_mismatch' | 'missing_in_ledger' | 'missing_at_provider';
+  'matched' | 'amount_mismatch' | 'currency_mismatch' | 'missing_in_ledger' | 'missing_at_provider';
 export type ReconciliationSummary = Record<ReconciliationStatus, number>;
 
 export interface SettlementReport {
@@ -131,6 +131,8 @@ export interface ReconciliationEntry {
   provider_ref: string;
   status: ReconciliationStatus;
   ledger_amount: number | null;
+  /** Moneda del cobro si NO es la del reporte (`currency_mismatch`). */
+  ledger_currency?: string | null;
   provider_amount: number | null;
   payment_intent_id: string | null;
 }
@@ -241,6 +243,9 @@ export interface OperationalCase {
   discrepancy_status: string | null;
   ledger_amount: number | null;
   provider_amount: number | null;
+  /** null sin monto o en casos anteriores a la migración 0080. */
+  ledger_currency?: string | null;
+  provider_currency?: string | null;
   assignee_user_id: string | null;
   resolution: string | null;
   resolved_by_user_id: string | null;

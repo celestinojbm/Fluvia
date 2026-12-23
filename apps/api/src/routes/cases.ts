@@ -58,6 +58,8 @@ export function publicCase(c: OperationalCaseDto) {
     discrepancy_status: c.discrepancyStatus,
     ledger_amount: c.ledgerAmount === null ? null : Number(c.ledgerAmount),
     provider_amount: c.providerAmount === null ? null : Number(c.providerAmount),
+    ledger_currency: c.ledgerCurrency,
+    provider_currency: c.providerCurrency,
     assignee_user_id: c.assigneeUserId,
     resolution: c.resolution,
     resolved_by_user_id: c.resolvedByUserId,

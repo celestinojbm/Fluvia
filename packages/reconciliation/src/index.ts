@@ -13,6 +13,7 @@ export * from './adjustments.js';
 export const RECONCILIATION_STATUSES = [
   'matched',
   'amount_mismatch',
+  'currency_mismatch',
   'missing_in_ledger',
   'missing_at_provider',
 ] as const;
@@ -71,6 +72,8 @@ export interface ReconciliationEntryDto {
   providerRef: string;
   status: ReconciliationStatus;
   ledgerAmount: string | null;
+  /** Moneda del cobro si NO es la del reporte (`currency_mismatch`); si no, null. */
+  ledgerCurrency: string | null;
   providerAmount: string | null;
   paymentIntentId: string | null;
 }
@@ -102,6 +105,7 @@ function toReportDto(r: ReportRow): SettlementReportDto {
 const emptySummary = (): ReconciliationSummary => ({
   matched: 0,
   amount_mismatch: 0,
+  currency_mismatch: 0,
   missing_in_ledger: 0,
   missing_at_provider: 0,
 });
@@ -160,7 +164,8 @@ export class ReconciliationService {
   /**
    * Concilia un reporte `open`: FULL OUTER JOIN entre las líneas del proveedor y
    * los intentos `succeeded` del tenant (mismo proveedor/moneda, dentro del
-   * periodo), clasifica cada referencia y persiste `reconciliation_entries` +
+   * periodo), y una línea sin contraparte cuya referencia se cobró en OTRA moneda
+   * es `currency_mismatch` (montos no comparables). Clasifica cada referencia y persiste `reconciliation_entries` +
    * marca el reporte `reconciled`. Todo en UNA transacción.
    */
   async reconcile(tenantId: string, reportId: string): Promise<ReconciliationSummary> {
@@ -180,20 +185,33 @@ export class ReconciliationService {
          ),
          lines AS (
            SELECT provider_ref, amount FROM settlement_lines WHERE report_id = $6
+         ),
+         cross_currency AS (
+           SELECT DISTINCT ON (pa.provider_ref)
+             pa.provider_ref, pa.amount, pa.currency, pa.intent_id
+           FROM lines l JOIN payment_attempts pa ON pa.provider_ref = l.provider_ref
+           WHERE pa.tenant_id = $1 AND pa.provider = $2 AND pa.status = 'succeeded'
+             AND pa.currency <> $3
+             AND pa.resolved_at >= $4 AND pa.resolved_at < $5
+           ORDER BY pa.provider_ref, pa.resolved_at, pa.id
          )
          INSERT INTO reconciliation_entries
            (report_id, tenant_id, provider, provider_ref, status,
-            ledger_amount, provider_amount, payment_intent_id)
+            ledger_amount, provider_amount, payment_intent_id, ledger_currency)
          SELECT $6, $1, $2,
            COALESCE(l.provider_ref, g.provider_ref),
            CASE
+             WHEN x.provider_ref IS NOT NULL THEN 'currency_mismatch'
              WHEN g.provider_ref IS NULL THEN 'missing_in_ledger'
              WHEN l.provider_ref IS NULL THEN 'missing_at_provider'
              WHEN g.amount = l.amount THEN 'matched'
              ELSE 'amount_mismatch'
            END,
-           g.amount, l.amount, g.intent_id
+           COALESCE(g.amount, x.amount), l.amount,
+           COALESCE(g.intent_id, x.intent_id), x.currency
          FROM lines l FULL OUTER JOIN ledger g ON g.provider_ref = l.provider_ref
+         LEFT JOIN cross_currency x
+           ON g.provider_ref IS NULL AND x.provider_ref = l.provider_ref
          RETURNING status`,
           [
             tenantId,
@@ -270,10 +288,11 @@ export class ReconciliationService {
         provider_ref: string;
         status: ReconciliationStatus;
         ledger_amount: string | null;
+        ledger_currency: string | null;
         provider_amount: string | null;
         payment_intent_id: string | null;
       }>(
-        `SELECT provider_ref, status, ledger_amount::text, provider_amount::text, payment_intent_id
+        `SELECT provider_ref, status, ledger_amount::text, ledger_currency, provider_amount::text, payment_intent_id
          FROM reconciliation_entries
          WHERE report_id = $1 AND ($2::text IS NULL OR status = $2)
          ORDER BY status, provider_ref
@@ -284,6 +303,7 @@ export class ReconciliationService {
         providerRef: r.provider_ref,
         status: r.status,
         ledgerAmount: r.ledger_amount,
+        ledgerCurrency: r.ledger_currency,
         providerAmount: r.provider_amount,
         paymentIntentId: r.payment_intent_id,
       }));

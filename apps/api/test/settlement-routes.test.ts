@@ -138,6 +138,7 @@ describe('gestión de conciliación', () => {
     expect(rec.json().summary).toEqual({
       matched: 1,
       amount_mismatch: 0,
+      currency_mismatch: 0,
       missing_at_provider: 1, // sref_only_ledger
       missing_in_ledger: 1, // sref_only_provider
     });
@@ -161,6 +162,52 @@ describe('gestión de conciliación', () => {
     expect(data).toHaveLength(1);
     expect(data[0]!.provider_ref).toBe('sref_only_provider');
     expect(data[0]!.provider_amount).toBe(15_000);
+  });
+
+  it('exposes a settlement in another currency with both currencies, entry and case (#84)', async () => {
+    await seedSucceededAttempt(orgA, merchantA, 'sref_fx', 10_000);
+    const created = await app.inject({
+      method: 'POST',
+      url: '/v1/settlement_reports',
+      headers: auth(keyA),
+      payload: {
+        provider: 'mock',
+        currency: 'VES',
+        period_start: PERIOD_START,
+        period_end: PERIOD_END,
+      },
+    });
+    const reportId = created.json().id as string;
+    const call = (method: 'GET' | 'POST', url: string, payload?: object) =>
+      app.inject({ method, url, headers: auth(keyA), payload });
+    await call('POST', `/v1/settlement_reports/${reportId}/lines`, {
+      lines: [{ provider_ref: 'sref_fx', amount: 365_000, settled_at: IN_PERIOD.toISOString() }],
+    });
+    const rec = await call('POST', `/v1/settlement_reports/${reportId}/reconcile`);
+    expect(rec.json().summary).toMatchObject({ currency_mismatch: 1, missing_in_ledger: 0 });
+
+    const entries = await call(
+      'GET',
+      `/v1/settlement_reports/${reportId}/entries?status=currency_mismatch`
+    );
+    expect(entries.statusCode).toBe(200);
+    expect(entries.json().data).toEqual([
+      expect.objectContaining({
+        provider_ref: 'sref_fx',
+        ledger_amount: 10_000,
+        ledger_currency: 'COP',
+        provider_amount: 365_000,
+      }),
+    ]);
+    const cases = await call('GET', '/v1/operational_cases?severity=critical&limit=200');
+    expect(cases.json().data).toContainEqual(
+      expect.objectContaining({
+        report_id: reportId,
+        discrepancy_status: 'currency_mismatch',
+        ledger_currency: 'COP',
+        provider_currency: 'VES',
+      })
+    );
   });
 
   it('refuses to reconcile a report twice (409)', async () => {

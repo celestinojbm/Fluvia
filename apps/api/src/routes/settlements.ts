@@ -88,6 +88,7 @@ export function publicEntry(e: ReconciliationEntryDto) {
     provider_ref: e.providerRef,
     status: e.status,
     ledger_amount: e.ledgerAmount === null ? null : Number(e.ledgerAmount),
+    ledger_currency: e.ledgerCurrency,
     provider_amount: e.providerAmount === null ? null : Number(e.providerAmount),
     payment_intent_id: e.paymentIntentId,
   };

@@ -130,17 +130,19 @@ export function ProposeForm({
   caseId,
   locale,
   defaultAmount,
+  defaultCurrency = 'COP',
 }: {
   orgId: string;
   caseId: string;
   locale: Locale;
   defaultAmount?: number | null;
+  defaultCurrency?: string;
 }) {
   const t = MESSAGES[locale];
   const [amount, setAmount] = useState(
     typeof defaultAmount === 'number' ? String(defaultAmount) : ''
   );
-  const [currency, setCurrency] = useState('COP');
+  const [currency, setCurrency] = useState(defaultCurrency);
   const [direction, setDirection] = useState<AdjustmentDirection>('debit_differences');
   const [reason, setReason] = useState('');
   const [phase, setPhase] = useState<'idle' | 'busy' | 'error'>('idle');

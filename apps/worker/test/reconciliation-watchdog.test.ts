@@ -51,7 +51,8 @@ async function seedSucceededAttempt(
   providerRef: string,
   amount: number,
   resolvedAt: Date,
-  currency = 'COP'
+  currency = 'COP',
+  { provider = 'mock', status = 'succeeded' } = {}
 ): Promise<void> {
   const intent = (
     await adminPool.query<{ id: string }>(
@@ -64,8 +65,8 @@ async function seedSucceededAttempt(
   await adminPool.query(
     `INSERT INTO payment_attempts
        (tenant_id, intent_id, attempt_number, provider, provider_ref, status, amount, currency, resolved_at)
-     VALUES ($1, $2, 1, 'mock', $3, 'succeeded', $4, $5, $6)`,
-    [org, intent, providerRef, amount, currency, resolvedAt]
+     VALUES ($1, $2, 1, $7, $3, $8, $4, $5, $6)`,
+    [org, intent, providerRef, amount, currency, resolvedAt, provider, status]
   );
 }
 
@@ -118,9 +119,109 @@ describe('ReconciliationWatchdog (F4-02)', () => {
     expect(await service.getSummary(org, report.id)).toEqual({
       matched: 1,
       amount_mismatch: 1,
+      currency_mismatch: 0,
       missing_at_provider: 1, // rw_only_ledger
       missing_in_ledger: 1, // rw_only_provider
     });
+  });
+
+  it('classifies a settlement in another currency exactly like the per-tenant engine (#84)', async () => {
+    // El MISMO escenario, una vez por el barrido y otra por el motor: si las dos
+    // copias de la clasificación divergen, este test falla.
+    const run = async (how: 'sweep' | 'engine') => {
+      const org = await newTenant(`RW-FX-${how}`);
+      const merchant = await newMerchant(org);
+      await seedSucceededAttempt(org, merchant, 'fx_other', 10_000, CLOSED_IN, 'USD');
+      await seedSucceededAttempt(org, merchant, 'fx_twice', 700, CLOSED_IN, 'USD');
+      await seedSucceededAttempt(org, merchant, 'fx_twice', 900, new Date(+CLOSED_IN + 1), 'EUR');
+      await seedSucceededAttempt(org, merchant, 'fx_both', 500, CLOSED_IN, 'USD');
+      await seedSucceededAttempt(org, merchant, 'fx_both', 500, CLOSED_IN, 'COP');
+      await seedSucceededAttempt(org, merchant, 'fx_late', 300, CLOSED_END, 'USD');
+      await seedSucceededAttempt(org, merchant, 'fx_unreported', 300, CLOSED_IN, 'USD');
+      const report = await service.createReport(org, {
+        provider: 'mock',
+        currency: 'COP',
+        periodStart: CLOSED_START,
+        periodEnd: CLOSED_END,
+      });
+      await service.addLines(
+        org,
+        report.id,
+        [
+          ['fx_other', 10_000n],
+          ['fx_twice', 700n],
+          ['fx_both', 500n],
+          ['fx_late', 300n],
+          ['fx_none', 42n],
+        ].map(([ref, amount]) => ({
+          providerRef: ref as string,
+          amount: amount as bigint,
+          settledAt: CLOSED_IN,
+        }))
+      );
+      const metrics =
+        how === 'sweep'
+          ? await new ReconciliationWatchdog(workerPool).runOnce()
+          : (await service.reconcile(org, report.id), null);
+      const entries = await service.listEntries(org, report.id, { limit: 500 });
+      return {
+        metrics,
+        entries: entries.map((e) => ({ ...e, paymentIntentId: !!e.paymentIntentId })),
+      };
+    };
+
+    const engine = await run('engine');
+    const sweep = await run('sweep');
+    expect(sweep.entries).toEqual(engine.entries);
+    expect(sweep.entries.map((e) => [e.providerRef, e.status, e.ledgerCurrency])).toEqual([
+      ['fx_other', 'currency_mismatch', 'USD'],
+      ['fx_twice', 'currency_mismatch', 'USD'], // una sola fila: el cobro más antiguo
+      ['fx_both', 'matched', null], // la moneda del reporte siempre gana
+      ['fx_late', 'missing_in_ledger', null], // fuera del periodo, como hasta ahora
+      ['fx_none', 'missing_in_ledger', null],
+    ]);
+    expect(sweep.metrics!.currencyMismatch).toBeGreaterThanOrEqual(2);
+  });
+
+  it('never borrows the other-currency charge of another tenant, provider or failed attempt (#84)', async () => {
+    // El barrido es SECURITY DEFINER y cross-tenant: aquí NO hay RLS que tape un
+    // filtro perdido; el aislamiento depende solo de los predicados del CTE.
+    const org = await newTenant('RW-FX-ISO');
+    const merchant = await newMerchant(org);
+    const other = await newTenant('RW-FX-ISO-OTHER');
+    const refs = ['tenant', 'provider', 'failed'].map((r) => `iso_${r}_${randomUUID()}`);
+    const [byTenant, byProvider, byStatus] = refs as [string, string, string];
+    await seedSucceededAttempt(other, await newMerchant(other), byTenant, 100, CLOSED_IN, 'USD');
+    await seedSucceededAttempt(org, merchant, byProvider, 100, CLOSED_IN, 'USD', {
+      provider: 'other_psp',
+    });
+    await seedSucceededAttempt(org, merchant, byStatus, 100, CLOSED_IN, 'USD', {
+      status: 'failed',
+    });
+    const report = await service.createReport(org, {
+      provider: 'mock',
+      currency: 'COP',
+      periodStart: CLOSED_START,
+      periodEnd: CLOSED_END,
+    });
+    await service.addLines(
+      org,
+      report.id,
+      refs.map((providerRef) => ({ providerRef, amount: 100n, settledAt: CLOSED_IN }))
+    );
+
+    await new ReconciliationWatchdog(workerPool).runOnce();
+
+    const entries = await service.listEntries(org, report.id, { limit: 500 });
+    expect(entries).toHaveLength(3);
+    for (const ref of refs) {
+      expect(entries.find((e) => e.providerRef === ref)).toMatchObject({
+        status: 'missing_in_ledger',
+        ledgerAmount: null,
+        ledgerCurrency: null,
+        paymentIntentId: null,
+      });
+    }
   });
 
   it('leaves an OPEN period untouched (period_end still in the future)', async () => {
@@ -145,6 +246,7 @@ describe('ReconciliationWatchdog (F4-02)', () => {
     expect(await service.getSummary(org, report.id)).toEqual({
       matched: 0,
       amount_mismatch: 0,
+      currency_mismatch: 0,
       missing_in_ledger: 0,
       missing_at_provider: 0,
     });
@@ -180,10 +282,11 @@ describe('ReconciliationWatchdog (F4-02)', () => {
       reportsReconciled: 1,
       matched: 3,
       amountMismatch: 2,
+      currencyMismatch: 5,
       missingInLedger: 1,
       missingAtProvider: 4,
     };
-    expect(discrepancyCount(r)).toBe(7);
+    expect(discrepancyCount(r)).toBe(12);
   });
 
   it('onResult observer fires and its failure never breaks the job', async () => {
