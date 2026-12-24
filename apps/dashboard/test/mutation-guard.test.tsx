@@ -37,11 +37,21 @@ const GUARD_IN_OPEN_PR = ['api/orgs/[orgId]/payment-links', 'api/orgs/[orgId]/re
 
 type Handler = (
   req: Request,
-  ctx: { params: Promise<Record<string, string>> }
+  ctx: { params: Promise<Record<string, string | string[]>> }
 ) => Promise<Response>;
 
-const PARAMS = { orgId: 'org-1', id: 'x-1', keyId: 'k-1' };
-const ctx = () => ({ params: Promise.resolve({ ...PARAMS }) });
+/**
+ * Params derivados de la carpeta (`[id]`, `[...path]`), con UUID válidos: una
+ * ruta que valide sus ids antes del guard no debe parecer una ruta sin guard.
+ */
+const ID = '00000000-0000-4000-8000-000000000001';
+const ctx = (route: string) => ({
+  params: Promise.resolve(
+    Object.fromEntries(
+      [...route.matchAll(/\[(\.\.\.)?(\w+)\]/g)].map(([, rest, name]) => [name!, rest ? [ID] : ID])
+    )
+  ),
+});
 
 /** Ruta (carpeta relativa a `app/`) → archivo del handler. */
 const ROUTE_FILES = new Map(
@@ -105,7 +115,7 @@ describe('toda ruta mutante del BFF rechaza una procedencia ajena', () => {
         ];
         for (const [name, headers] of attacks) {
           const req = request(method, { 'content-type': 'text/plain', ...headers }, '{}');
-          const res = await handler(req, ctx());
+          const res = await handler(req, ctx(route));
           expect(res.status, `${method} ${name}`).toBe(403);
           expect(await res.json()).toEqual({ ok: false, error: { code: 'origin_not_allowed' } });
           expect(res.headers.get('set-cookie')).toBeNull();
@@ -119,46 +129,46 @@ describe('toda ruta mutante del BFF rechaza una procedencia ajena', () => {
 });
 
 describe('las rutas recién protegidas siguen reenviando el request legítimo', () => {
-  const org = '/v1/organizations/org-1';
+  const org = `/v1/organizations/${ID}`;
   const cases: Array<[string, string, string, string]> = [
     // ruta, path de la API, body enviado, body que debe llegar a la API
     [
       'api/orgs/[orgId]/operational-cases/[id]/acknowledge',
-      `${org}/operational_cases/x-1/acknowledge`,
+      `${org}/operational_cases/${ID}/acknowledge`,
       '',
       '{}',
     ],
     [
       'api/orgs/[orgId]/operational-cases/[id]/resolve',
-      `${org}/operational_cases/x-1/resolve`,
+      `${org}/operational_cases/${ID}/resolve`,
       '{"resolution":"ok"}',
       '{"resolution":"ok"}',
     ],
     [
       'api/orgs/[orgId]/operational-cases/[id]/adjustments',
-      `${org}/operational_cases/x-1/adjustments`,
+      `${org}/operational_cases/${ID}/adjustments`,
       '{"amount":9000}',
       '{"amount":9000}',
     ],
     [
       'api/orgs/[orgId]/case-adjustments/[id]/approve',
-      `${org}/case_adjustments/x-1/approve`,
+      `${org}/case_adjustments/${ID}/approve`,
       '',
       '{}',
     ],
     [
       'api/orgs/[orgId]/case-adjustments/[id]/reject',
-      `${org}/case_adjustments/x-1/reject`,
+      `${org}/case_adjustments/${ID}/reject`,
       '{"reason":"no"}',
       '{"reason":"no"}',
     ],
-    ['api/orgs/[orgId]/disputes/[id]/evidence', `${org}/disputes/x-1/evidence`, '', '{}'],
+    ['api/orgs/[orgId]/disputes/[id]/evidence', `${org}/disputes/${ID}/evidence`, '', '{}'],
   ];
 
   for (const [route, apiPath, sent, forwarded] of cases) {
     it(route, async () => {
       const [[, handler]] = (await mutatingHandlers(route)) as [[string, Handler]];
-      const res = await handler(request('POST', TRUSTED, sent || undefined), ctx());
+      const res = await handler(request('POST', TRUSTED, sent || undefined), ctx(route));
       expect(res.status).toBe(200);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -174,12 +184,12 @@ describe('las rutas recién protegidas siguen reenviando el request legítimo', 
     const handlers = Object.fromEntries(await mutatingHandlers('api/session'));
     const login = await handlers.POST!(
       request('POST', TRUSTED, JSON.stringify({ email: 'a@b.co', password: 'pw' })),
-      ctx()
+      ctx('api/session')
     );
     expect(login.status).toBe(200);
     expect(login.headers.get('set-cookie')).toMatch(/^fluvia_session=tok-new;.*HttpOnly/i);
 
-    const logout = await handlers.DELETE!(request('DELETE', TRUSTED), ctx());
+    const logout = await handlers.DELETE!(request('DELETE', TRUSTED), ctx('api/session'));
     expect(logout.status).toBe(200);
     expect(logout.headers.get('set-cookie')).toMatch(/^fluvia_session=;.*Max-Age=0/i);
   });
@@ -192,7 +202,7 @@ describe('las rutas recién protegidas siguen reenviando el request legítimo', 
         { origin: 'https://attacker.test', 'content-type': 'text/plain' },
         JSON.stringify({ email: 'attacker@evil.test', password: 'pw' })
       ),
-      ctx()
+      ctx('api/session')
     );
     expect(res.status).toBe(403);
     expect(res.headers.get('set-cookie')).toBeNull();
