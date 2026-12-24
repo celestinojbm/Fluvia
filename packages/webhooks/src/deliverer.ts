@@ -1,4 +1,4 @@
-import { request as httpRequest } from 'node:http';
+import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import type { Pool } from '@fluvia/db';
@@ -16,7 +16,7 @@ import { resolveSafeWebhookTarget, type SsrfGuardOptions } from './ssrf.js';
  *    conexion PINEADA a la IP validada (anti DNS-rebinding); la IP queda
  *    registrada en webhook_attempts.
  *  - Firma versionada v1 (+ secreto anterior durante la ventana de rotacion).
- *  - Exito = 2xx. Redirects NO se siguen (3xx = fallo). Timeout duro.
+ *  - Exito = 2xx. Redirects NO se siguen (3xx = fallo). Plazo total.
  *  - Calendario de reintentos 0s,30s,2m,10m,1h,6h,24h -> dead (§3). El
  *    historial completo vive en webhook_attempts (append-only).
  */
@@ -44,7 +44,11 @@ export interface WebhookDelivererOptions {
   batchSize?: number;
   /** Lease del claim (default 60 s: cubre el timeout HTTP con margen). */
   leaseMs?: number;
-  /** Timeout por intento (default 10 s, §3). */
+  /**
+   * Plazo TOTAL de cada request, de la conexion al fin de la respuesta (default
+   * 10 s, §3). No es inactividad: un receptor que gotea bytes no lo extiende.
+   * Con failover de IP, cada conexion tiene su propio plazo.
+   */
   requestTimeoutMs?: number;
   encKeyHex?: string;
   /** F6 (ADR-0012): claves de cifrado RETIRADAS (solo descifran) durante la rotación. */
@@ -297,7 +301,6 @@ export class WebhookDeliverer {
         method: 'POST',
         setHost: false,
         headers: { ...headers, host: target.hostname },
-        timeout: this.requestTimeoutMs,
         // rejectUnauthorized EXPLICITO: el default de Node ya valida, pero es
         // anulable por NODE_TLS_REJECT_UNAUTHORIZED=0 en el entorno; fijado
         // aqui, ese footgun no puede degradar la entrega firmada a TLS ciego.
@@ -310,6 +313,17 @@ export class WebhookDeliverer {
             }
           : {}),
       });
+      // Plazo TOTAL con reloj propio. La opcion `timeout` de http.request mide
+      // inactividad y cada byte la reinicia: un receptor que gotea retenia el
+      // intento sin limite y, como el lote va en serie, las entregas de todos.
+      let response: IncomingMessage | undefined;
+      const deadline = setTimeout(() => {
+        // Con status ya recibido el destino contesto: se corta el body y decide
+        // el status. Rechazar aqui reintentaria un 2xx (entrega doble).
+        if (response) response.destroy();
+        else req.destroy(new Error(`webhook request timed out after ${this.requestTimeoutMs}ms`));
+      }, this.requestTimeoutMs);
+      req.on('close', () => clearTimeout(deadline));
       req.on('socket', (socket) => {
         if (!socket.connecting) {
           connectionEstablished = true;
@@ -321,6 +335,7 @@ export class WebhookDeliverer {
       });
       req.on('response', (res) => {
         connectionEstablished = true;
+        response = res;
         // Limite de tamano de respuesta: solo drenamos, nunca almacenamos.
         let drained = 0;
         res.on('data', (chunk: Buffer) => {
@@ -329,9 +344,6 @@ export class WebhookDeliverer {
         });
         res.on('end', () => resolve(res.statusCode ?? 0));
         res.on('close', () => resolve(res.statusCode ?? 0));
-      });
-      req.on('timeout', () => {
-        req.destroy(new Error(`webhook request timed out after ${this.requestTimeoutMs}ms`));
       });
       req.on('error', (err) => {
         reject(connectionEstablished ? Object.assign(err, { connectionEstablished: true }) : err);

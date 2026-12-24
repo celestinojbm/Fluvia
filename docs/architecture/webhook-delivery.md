@@ -22,7 +22,7 @@ Origen: exclusivamente el outbox (ningún webhook se emite desde un request sín
 
 ## 3. Entrega y reintentos
 
-Backoff exponencial con jitter, calendario configurable (Nivel C; baseline: 0s, 30s, 2m, 10m, 1h, 6h, 24h → `dead`/desactivación propuesta). Timeout por intento configurable (baseline 10 s). Éxito = 2xx. Historial completo consultable; reenvío manual auditado desde el panel admin. Endpoints con fallo persistente → desactivación controlada con notificación al comercio (nunca silenciosa).
+Backoff exponencial con jitter, calendario configurable (Nivel C; baseline: 0s, 30s, 2m, 10m, 1h, 6h, 24h → `dead`/desactivación propuesta). Timeout por intento configurable (baseline 10 s): es un plazo **total**, de la conexión al fin de la respuesta, no de inactividad — un receptor que gotea bytes no lo extiende (con failover de IP, §4, cada conexión tiene su propio plazo). Si vence con el status ya recibido, se corta el body y decide ese status. Éxito = 2xx. Historial completo consultable; reenvío manual auditado desde el panel admin. Endpoints con fallo persistente → desactivación controlada con notificación al comercio (nunca silenciosa).
 
 ## 4. Protección SSRF (obligatoria antes del primer delivery real)
 
