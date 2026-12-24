@@ -18,8 +18,14 @@ Fluvia → PG) se verifica a mano contra el stack real:
    payment link) por el plano de API key.
 4. **App de dashboard** en `:3200`, apuntando a la API:
    ```
-   FLUVIA_API_URL=http://127.0.0.1:3000 pnpm --filter @fluvia/dashboard exec next dev -p 3200
+   FLUVIA_API_URL=http://127.0.0.1:3000 FLUVIA_DASHBOARD_ORIGIN=http://127.0.0.1:3200 \
+     pnpm --filter @fluvia/dashboard exec next dev -p 3200
    ```
+   `FLUVIA_DASHBOARD_ORIGIN` debe ser el origin EXACTO que se escribe en el
+   navegador. Sin ella, `next dev` se identifica como `http://localhost:3200` y
+   el guard CSRF responde 403 al login hecho desde `127.0.0.1`. Con
+   `NODE_ENV=production` (`next start`) es OBLIGATORIA: sin ella, toda mutación,
+   login incluido, da 403.
 5. Navegar a `http://127.0.0.1:3200/login` con el Chromium preinstalado
    (`/opt/pw-browsers`), iniciar sesión, elegir la organización y verificar que el
    panel lista los recursos (intents/refunds/checkout sessions/payment links y la
