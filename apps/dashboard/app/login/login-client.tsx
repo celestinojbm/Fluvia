@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { CSRF_HEADER, CSRF_HEADER_VALUE } from '../lib/csrf-header';
 import { MESSAGES, type Locale } from '../messages';
 
 /**
@@ -10,7 +11,7 @@ import { MESSAGES, type Locale } from '../messages';
  * MFA queda fuera de alcance: si la cuenta lo exige, se avisa (no se simula).
  */
 
-type Phase = 'idle' | 'submitting' | 'error' | 'mfa';
+type Phase = 'idle' | 'submitting' | 'error' | 'mfa' | 'blocked';
 
 export function LoginForm({ locale }: { locale: Locale }) {
   const t = MESSAGES[locale];
@@ -24,11 +25,17 @@ export function LoginForm({ locale }: { locale: Locale }) {
     try {
       const res = await fetch('/api/session', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', [CSRF_HEADER]: CSRF_HEADER_VALUE },
         body: JSON.stringify({ email, password }),
       });
       if (res.status === 200) {
         window.location.assign('/');
+        return;
+      }
+      // 403 = el guard de origen, no las credenciales: decir «datos incorrectos»
+      // mandaría al operador a cambiar una contraseña que está bien.
+      if (res.status === 403) {
+        setPhase('blocked');
         return;
       }
       const body = (await res.json().catch(() => ({}))) as { reason?: string };
@@ -65,6 +72,11 @@ export function LoginForm({ locale }: { locale: Locale }) {
         {phase === 'error' && (
           <p className="error" role="alert">
             {t.loginError}
+          </p>
+        )}
+        {phase === 'blocked' && (
+          <p className="error" role="alert">
+            {t.actionError}
           </p>
         )}
         {phase === 'mfa' && (
