@@ -236,6 +236,9 @@ describe('payment_intents', () => {
     'created_from=2026-03-10',
     'created_from=2026-03-11T00:00:00Z&created_to=2026-03-10T00:00:00Z',
     'created_from=2026-03-10T00:00:00Z&created_to=2026-03-10T00:00:00Z',
+    // Válidos para zod, pero PostgreSQL los rechaza: 400, no 500.
+    'created_from=0000-01-01T00:00:00Z',
+    'created_from=2026-03-10T00:00:00%2B23:00',
     // Un filtro mal escrito no puede acabar en una descarga completa.
     'created_form=2026-03-10T00:00:00Z',
   ])('rejects ?%s', async (query) => {

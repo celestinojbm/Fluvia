@@ -76,7 +76,14 @@ describe('proxy de descarga', () => {
     expect(new URL(calledUrl()).search).toBe('');
   });
 
-  it.each(['?from=2026-02-31', '?to=ayer', '?from=2026-03-02&to=2026-03-01'])(
+  it.each([
+    '?from=2026-02-31',
+    '?to=ayer',
+    '?from=2026-03-02&to=2026-03-01',
+    // Fuera de lo que el API puede representar: no es «demasiadas filas».
+    '?from=0000-01-01',
+    '?to=9999-12-31',
+  ])(
     'rejects %s without calling the API',
     async (query) => {
       const res = await intents(query);
@@ -101,8 +108,9 @@ describe('proxy de descarga', () => {
     expect(calledUrl()).toBe(`${API}/v1/organizations/o1/exports/payouts`);
   });
 
-  it('a cross-site request never reaches the API; own origin and typed URLs do', async () => {
+  it('another site, sibling included, never reaches the API; own origin and typed URLs do', async () => {
     expect((await intents('', { 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+    expect((await intents('', { 'sec-fetch-site': 'same-site' })).status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
     expect((await intents('', { 'sec-fetch-site': 'same-origin' })).status).toBe(200);
     expect((await intents('', { 'sec-fetch-site': 'none' })).status).toBe(200);

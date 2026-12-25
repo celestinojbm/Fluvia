@@ -37,13 +37,21 @@ export const EXPORT_MAX_ROWS = 10_000;
 const OrgParam = z.object({ orgId: z.string().uuid() });
 const IdParams = z.object({ orgId: z.string().uuid(), id: z.string().uuid() });
 
+// zod admite el año 0000 y offsets de hasta ±23:59; `timestamptz` no, y sin este
+// filtro serían un 500. El offset real más extremo es +14:00.
+const rangeInstant = () =>
+  isoDateTimeWithOffset().refine(
+    (v) => !v.startsWith('0000') && !/[+-](1[5-9]|2\d):?\d{2}$/.test(v),
+    { message: 'datetime out of range' }
+  );
+
 // `.strict()`: un filtro mal escrito es un error, no una descarga sin filtrar.
 const RangeQuery = z
   .object({
     /** Inclusivo. */
-    created_from: isoDateTimeWithOffset().optional(),
+    created_from: rangeInstant().optional(),
     /** Exclusivo. */
-    created_to: isoDateTimeWithOffset().optional(),
+    created_to: rangeInstant().optional(),
   })
   .strict()
   .refine(

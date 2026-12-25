@@ -15,16 +15,25 @@ const EOL = '\r\n';
  * Inyección de fórmulas (CWE-1236): una hoja de cálculo EJECUTA la celda que
  * empieza por uno de estos caracteres. `reason`, `failure_code` o
  * `provider_ref` los escribe un tercero, así que se neutralizan con un
- * apóstrofo inicial. También cuentan tras espacios, que algunas hojas recortan.
+ * apóstrofo inicial. También cuentan tras espacios, que algunas hojas recortan,
+ * y en ancho completo (`＝`), que algunas hojas normalizan.
  */
-const FORMULA_START = /^\s*[=+\-@\t\r]/;
+const FORMULA_START = /^\s*[=+\-@＝＋－＠\t\r]/;
+/**
+ * Lo mismo DENTRO de la celda, tras un separador que no es el nuestro. Excel en
+ * español separa por `;`: lee `1,"pago;=1+1"` como `1,"pago` y `=1+1"`, porque
+ * unas comillas a mitad de campo no protegen. Igual con tabulador y saltos.
+ */
+const EMBEDDED_FORMULA = /(?<=[;\t\r\n][\s"]*)[=+\-@＝＋－＠]/g;
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
-const NEEDS_QUOTES = /[",\r\n]/;
+// `;` y tabulador: LibreOffice los toma también como separador, y ahí sí protegen.
+const NEEDS_QUOTES = /[",;\t\r\n]/;
 
 export function csvCell(value: string | null): string {
   if (value === null) return '';
   // Un importe negativo es un número, no una fórmula.
-  const safe = FORMULA_START.test(value) && !PLAIN_NUMBER.test(value) ? `'${value}` : value;
+  const inner = value.replace(EMBEDDED_FORMULA, "'$&");
+  const safe = FORMULA_START.test(value) && !PLAIN_NUMBER.test(value) ? `'${inner}` : inner;
   return NEEDS_QUOTES.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 

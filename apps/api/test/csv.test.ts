@@ -31,6 +31,29 @@ describe('csvCell', () => {
     );
   });
 
+  // Excel con configuración regional española separa por `;`: ahí las comillas de
+  // la celda quedan a mitad de campo, no protegen, y el resto abre celda o fila.
+  it.each([
+    ['pago;=1+1', `"pago;'=1+1"`],
+    ['pago; "=1+1', `"pago; ""'=1+1"`],
+    ['pago\t@SUM(A1)', `"pago\t'@SUM(A1)"`],
+    ['pago\r\n+1+1', `"pago\r\n'+1+1"`],
+    ['=1;-1+1', `"'=1;'-1+1"`],
+  ])('neutralizes a formula after an embedded separator: %j', (input, expected) => {
+    expect(csvCell(input)).toBe(expected);
+  });
+
+  it('neutralizes full-width operators', () => {
+    expect(csvCell('＝1+1')).toBe("'＝1+1");
+  });
+
+  it.each(['ref-ok', 'a=b', 'ana@example.com', '2026-03-10T00:00:00.000Z'])(
+    'leaves the ordinary text %s untouched',
+    (text) => {
+      expect(csvCell(text)).toBe(text);
+    }
+  );
+
   it.each(['-10.25', '-5', '0', '10.25'])('leaves the number %s untouched', (n) => {
     expect(csvCell(n)).toBe(n);
   });

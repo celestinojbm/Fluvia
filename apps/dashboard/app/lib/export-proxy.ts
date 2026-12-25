@@ -16,6 +16,8 @@ const DAY_MS = 86_400_000;
 /** `YYYY-MM-DD` -> medianoche UTC, la zona en que el panel muestra las fechas. */
 function parseDay(value: string): number | null {
   if (!DATE.test(value)) return null;
+  // Extremos que el API no puede representar (año 0, o el día siguiente a este).
+  if (value.startsWith('0000') || value === '9999-12-31') return null;
   const at = Date.parse(`${value}T00:00:00Z`);
   // El round-trip descarta fechas imposibles como 2026-02-31.
   return Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== value ? null : at;
@@ -58,9 +60,13 @@ export async function proxyCsvExport(
   }
 ): Promise<NextResponse> {
   const t = MESSAGES[normalizeLocale(new URL(req.url).searchParams.get('lang'))];
-  // Otro sitio no puede forzar descargas (ni ensuciar la auditoría) con la
-  // sesión del operador.
-  if (req.headers.get('sec-fetch-site') === 'cross-site') return failure(403, t.exportFailed);
+  // Otro sitio, incluido un subdominio hermano (`same-site`, ver `csrf.ts`), no
+  // puede forzar descargas ni ensuciar la auditoría con la sesión del operador.
+  // `none` es una URL escrita a mano; sin cabecera, un navegador antiguo.
+  const site = req.headers.get('sec-fetch-site');
+  if (site !== null && site !== 'same-origin' && site !== 'none') {
+    return failure(403, t.exportFailed);
+  }
   if (opts.filters === null) return failure(400, t.exportBadRange);
 
   const token = (await cookies()).get('fluvia_session')?.value;
