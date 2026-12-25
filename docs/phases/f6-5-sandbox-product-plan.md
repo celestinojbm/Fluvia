@@ -102,6 +102,8 @@ Proveedor real o adaptador (F5.1/F5.3) · credenciales reales · `live` · expos
 
 ### F6.5D — Export, docs y cierre
 
+> **Avance (2026-12-25)**: 1.ª rebanada CANDIDATA en PR draft — exports CSV de cobros, payouts y líneas de conciliación (API + panel). Quedan: filtros de audit, `sandbox-demo-guide.md`, smoke e2e y el cierre documental.
+
 - **Objetivo**: endpoints CSV (lectura), filtros de audit, `sandbox-demo-guide.md`, smoke e2e del recorrido completo, actualización STATE/HANDOFF/BACKLOG, cierre de F6.5 con evidencia.
 - **Alcance**: export de lectura + docs + smoke.
 - **Archivos/áreas probables**: `apps/api/src/routes/…` (solo GET/export), `apps/dashboard` (botones export), `docs/product/…`.

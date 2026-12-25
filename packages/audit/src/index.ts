@@ -50,6 +50,9 @@ export const AUDIT_ACTIONS = [
   // actor `user`, solo IDs de tenant/org/user — sin email/password/token.
   'organization.created',
   'membership.created',
+  // F6.5D: descarga CSV de datos del tenant por SESIÓN. Se emite en la MISMA
+  // transacción que lee las filas; `after` lleva filtros y recuento, no datos.
+  'data.exported',
   'operational_case.acknowledged',
   'operational_case.resolved',
   'operational_case.adjustment_proposed',

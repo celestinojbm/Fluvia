@@ -1,5 +1,6 @@
 import { formatAmount, MESSAGES, type Locale } from '../messages';
 import type { ReconciliationEntry, ReconciliationSummary, SettlementReport } from './api';
+import { EntriesExportForm } from './export-form';
 
 /**
  * Vistas de conciliación (F4-01c) — presentación pura (server components,
@@ -138,6 +139,8 @@ export function ReconciliationDetail({
           <SummaryBadges summary={report.summary} locale={locale} />
         </section>
       )}
+
+      <EntriesExportForm orgId={orgId} reportId={report.id} locale={locale} />
 
       <section className="card">
         {entries.length === 0 ? (

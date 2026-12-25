@@ -64,7 +64,10 @@ describe('PaymentsList', () => {
 
   it('is read-only for every role: no mutating controls rendered', () => {
     render(<PaymentsList intents={[INTENT]} orgId="o1" locale="es" signOutHref="/logout" />);
-    expect(screen.queryAllByRole('button')).toEqual([]);
+    // El único botón es la descarga CSV (F6.5D), y su formulario es GET.
+    const buttons = screen.queryAllByRole<HTMLButtonElement>('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Exportar CSV']);
+    expect(buttons[0]!.form?.method).toBe('get');
   });
 });
 

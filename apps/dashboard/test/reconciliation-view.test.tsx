@@ -64,7 +64,8 @@ describe('ReconciliationDetail', () => {
       />
     );
     // Resumen: conciliados=3, falta en el ledger=2.
-    expect(screen.getByText('Conciliados').previousSibling?.textContent).toBe('3');
+    const matched = screen.getByText('Conciliados', { selector: '.recon-label' });
+    expect(matched.previousSibling?.textContent).toBe('3');
     expect(screen.getByText('missing_in_ledger')).toBeInTheDocument();
     // Monto del proveedor formateado (COP).
     expect(screen.getByText('$ 15.000')).toBeInTheDocument();

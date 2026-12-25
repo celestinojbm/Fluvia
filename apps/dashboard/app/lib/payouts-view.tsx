@@ -1,5 +1,6 @@
 import { formatAmount, MESSAGES, type Locale } from '../messages';
 import type { Payout } from './api';
+import { RangeExportForm } from './export-form';
 
 /**
  * Vistas de payouts (F4-07d) — presentación pura (server components,
@@ -41,6 +42,8 @@ export function PayoutsList({
           {t.signOut}
         </a>
       </header>
+
+      <RangeExportForm orgId={orgId} resource="payouts" locale={locale} />
 
       <section className="card">
         {payouts.length === 0 ? (
