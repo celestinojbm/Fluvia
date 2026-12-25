@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AddressInfo } from 'node:net';
+import { createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestContext, type TestContext } from '@fluvia/db/testing';
@@ -568,6 +568,189 @@ describe('failover de conexion entre IPs validadas (V2-N2)', () => {
     } finally {
       await new Promise<void>((resolve) => silentServer.close(() => resolve()));
     }
+  });
+});
+
+describe('plazo total por intento (webhook-delivery.md §3)', () => {
+  // El `timeout` de http.request mide INACTIVIDAD del socket: cada byte lo
+  // reinicia. Un receptor que gotea lo mantiene vivo sin responder nunca.
+  // Goteo cada 50 ms contra un plazo de 400 ms: la inactividad jamas salta.
+  const DRIP_MS = 50;
+  const DEADLINE_MS = 400;
+  // Si no hay plazo total, el receptor cierra solo: el test falla por la
+  // duracion medida en lugar de quedarse colgado.
+  const GIVE_UP_MS = 4_000;
+
+  /** Receptor TCP crudo: escribe `head` y luego gotea `drip` sin terminar. */
+  async function withDripServer(
+    head: string,
+    drip: string,
+    run: (port: number, connections: () => number) => Promise<void>
+  ): Promise<void> {
+    let connections = 0;
+    const dripServer = createTcpServer((socket) => {
+      connections += 1;
+      socket.on('error', () => undefined); // el deliverer corta: ECONNRESET/EPIPE
+      socket.resume();
+      socket.write(head);
+      const timer = setInterval(() => socket.write(drip), DRIP_MS);
+      const giveUp = setTimeout(() => socket.destroy(), GIVE_UP_MS);
+      socket.on('close', () => {
+        clearInterval(timer);
+        clearTimeout(giveUp);
+      });
+    });
+    await new Promise<void>((resolve) => dripServer.listen(0, '0.0.0.0', resolve));
+    try {
+      await run((dripServer.address() as AddressInfo).port, () => connections);
+    } finally {
+      await new Promise<void>((resolve) => dripServer.close(() => resolve()));
+    }
+  }
+
+  function dripDeliverer(): WebhookDeliverer {
+    return new WebhookDeliverer(ctx.webhook, {
+      requestTimeoutMs: DEADLINE_MS,
+      ssrf: {
+        allowPrivateNetworks: true,
+        resolve: async (host) =>
+          host === 'drip.fluvia.test' ? ['127.0.0.1', '127.0.0.2'] : ['127.0.0.1'],
+      },
+    });
+  }
+
+  async function outcome(endpointId: string) {
+    const res = await ctx.admin.query<{
+      status: string;
+      last_error: string | null;
+      status_code: number | null;
+      latency_ms: number;
+    }>(
+      `SELECT w.status, w.last_error, a.status_code, a.latency_ms
+       FROM webhook_events w JOIN webhook_attempts a ON a.webhook_event_id = w.id
+       WHERE w.endpoint_id = $1`,
+      [endpointId]
+    );
+    expect(res.rowCount).toBe(1);
+    return res.rows[0]!;
+  }
+
+  it('headers que gotean: se corta en el plazo, sin failover, y el resto del lote se entrega', async () => {
+    received.length = 0;
+    respondWith = 200;
+    await withDripServer('HTTP/1.1 200 OK\r\nx-drip: ', 'a', async (port, connections) => {
+      const slow = await service.create(
+        org,
+        { url: `http://drip.fluvia.test:${port}/drip`, events: ['checkout_session.expired'] },
+        UNAUDITED
+      );
+      const healthy = await service.create(
+        orgB,
+        { url: `${baseUrl}/after-drip`, events: ['checkout_session.expired'] },
+        UNAUDITED
+      );
+      // El lento primero en la cola: el claim ordena por next_attempt_at.
+      await fanout(org, 'checkout_session.expired');
+      await fanout(orgB, 'checkout_session.expired');
+
+      const stats = await dripDeliverer().runOnce();
+      expect(stats.retried).toBe(1);
+
+      const row = await outcome(slow.id);
+      expect(row.status).toBe('pending'); // reintento por calendario
+      expect(row.status_code).toBeNull();
+      expect(row.last_error).toContain('timed out');
+      expect(row.latency_ms).toBeGreaterThanOrEqual(DEADLINE_MS - 50);
+      expect(row.latency_ms).toBeLessThan(GIVE_UP_MS / 2);
+      // Conecto: el payload pudo llegar, asi que no se prueba la segunda IP.
+      expect(connections()).toBe(1);
+
+      // El evento del OTRO comercio, detras en el mismo lote, si salio.
+      expect((await outcome(healthy.id)).status).toBe('delivered');
+      expect(received.filter((r) => r.url === '/after-drip')).toHaveLength(1);
+    });
+  });
+
+  it('200 recibido y body que gotea: cuenta como entregado y se corta en el plazo', async () => {
+    await withDripServer(
+      'HTTP/1.1 200 OK\r\ncontent-length: 60000\r\n\r\n',
+      'a',
+      async (port, connections) => {
+        const endpoint = await service.create(
+          org,
+          {
+            url: `http://drip.fluvia.test:${port}/drip-body`,
+            events: ['checkout_session.completed'],
+          },
+          UNAUDITED
+        );
+        await fanout(org, 'checkout_session.completed');
+
+        const stats = await dripDeliverer().runOnce();
+        expect(stats.delivered).toBe(1);
+
+        // El receptor ya acepto (2xx): reintentar seria una entrega doble.
+        const row = await outcome(endpoint.id);
+        expect(row.status).toBe('delivered');
+        expect(row.status_code).toBe(200);
+        expect(row.latency_ms).toBeLessThan(GIVE_UP_MS / 2);
+        expect(connections()).toBe(1);
+      }
+    );
+  });
+
+  /** Receptor TCP crudo que contesta al recibir la peticion; ejecuta un ciclo. */
+  async function deliverTo(topic: string, respond: (socket: Socket) => void) {
+    let connections = 0;
+    const rawServer = createTcpServer((socket) => {
+      connections += 1;
+      socket.on('error', () => undefined);
+      socket.once('data', () => respond(socket));
+    });
+    await new Promise<void>((resolve) => rawServer.listen(0, '0.0.0.0', resolve));
+    try {
+      const { port } = rawServer.address() as AddressInfo;
+      const endpoint = await service.create(
+        org,
+        { url: `http://drip.fluvia.test:${port}/raw`, events: [topic] },
+        UNAUDITED
+      );
+      await fanout(org, topic);
+      const hung = new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), GIVE_UP_MS));
+      const stats = await Promise.race([dripDeliverer().runOnce(), hung]);
+      if (stats === 'hung') throw new Error('runOnce never settled: the queue is stuck');
+      return { stats, row: await outcome(endpoint.id), connections };
+    } finally {
+      await new Promise<void>((resolve) => rawServer.close(() => resolve()));
+    }
+  }
+
+  it('101 Upgrade: el intento termina y se reintenta (no cuelga la cola para siempre)', async () => {
+    // Node cierra el socket sin emitir ni 'response' ni 'error'.
+    const { stats, row, connections } = await deliverTo(
+      'payment_intent.requires_action',
+      (socket) => {
+        socket.write(
+          'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n'
+        );
+      }
+    );
+    expect(stats.retried).toBe(1);
+    expect(row.status).toBe('pending');
+    expect(row.status_code).toBeNull();
+    expect(row.last_error).toContain('without a final HTTP response');
+    expect(connections).toBe(1); // conecto: sin failover
+  });
+
+  it('200 recibido y conexion reseteada a mitad del body: cuenta como entregado', async () => {
+    const { stats, row, connections } = await deliverTo('dispute.under_review', (socket) => {
+      socket.write('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\na');
+      setTimeout(() => socket.resetAndDestroy(), DRIP_MS);
+    });
+    expect(stats.delivered).toBe(1);
+    expect(row.status).toBe('delivered');
+    expect(row.status_code).toBe(200);
+    expect(connections).toBe(1);
   });
 });
 
