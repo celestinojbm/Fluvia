@@ -323,7 +323,19 @@ export class WebhookDeliverer {
         if (response) response.destroy();
         else req.destroy(new Error(`webhook request timed out after ${this.requestTimeoutMs}ms`));
       }, this.requestTimeoutMs);
-      req.on('close', () => clearTimeout(deadline));
+      req.on('close', () => {
+        clearTimeout(deadline);
+        // Red final: con un 101 Upgrade, Node cierra sin emitir 'response' ni
+        // 'error'. Sin esto la promesa no se resuelve jamas y la cola se para.
+        // Con respuesta en curso deciden sus propios 'end'/'close'.
+        if (!response) {
+          reject(
+            Object.assign(new Error('connection closed without a final HTTP response'), {
+              connectionEstablished,
+            })
+          );
+        }
+      });
       req.on('socket', (socket) => {
         if (!socket.connecting) {
           connectionEstablished = true;
@@ -346,6 +358,11 @@ export class WebhookDeliverer {
         res.on('close', () => resolve(res.statusCode ?? 0));
       });
       req.on('error', (err) => {
+        // Status ya recibido (p. ej. RST a mitad del body): decide el status.
+        if (response) {
+          resolve(response.statusCode ?? 0);
+          return;
+        }
         reject(connectionEstablished ? Object.assign(err, { connectionEstablished: true }) : err);
       });
       req.end(body);

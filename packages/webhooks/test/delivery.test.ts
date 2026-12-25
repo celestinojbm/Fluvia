@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer as createTcpServer, type AddressInfo } from 'node:net';
+import { createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestContext, type TestContext } from '@fluvia/db/testing';
@@ -697,6 +697,60 @@ describe('plazo total por intento (webhook-delivery.md §3)', () => {
         expect(connections()).toBe(1);
       }
     );
+  });
+
+  /** Receptor TCP crudo que contesta al recibir la peticion; ejecuta un ciclo. */
+  async function deliverTo(topic: string, respond: (socket: Socket) => void) {
+    let connections = 0;
+    const rawServer = createTcpServer((socket) => {
+      connections += 1;
+      socket.on('error', () => undefined);
+      socket.once('data', () => respond(socket));
+    });
+    await new Promise<void>((resolve) => rawServer.listen(0, '0.0.0.0', resolve));
+    try {
+      const { port } = rawServer.address() as AddressInfo;
+      const endpoint = await service.create(
+        org,
+        { url: `http://drip.fluvia.test:${port}/raw`, events: [topic] },
+        UNAUDITED
+      );
+      await fanout(org, topic);
+      const hung = new Promise<'hung'>((resolve) => setTimeout(() => resolve('hung'), GIVE_UP_MS));
+      const stats = await Promise.race([dripDeliverer().runOnce(), hung]);
+      if (stats === 'hung') throw new Error('runOnce never settled: the queue is stuck');
+      return { stats, row: await outcome(endpoint.id), connections };
+    } finally {
+      await new Promise<void>((resolve) => rawServer.close(() => resolve()));
+    }
+  }
+
+  it('101 Upgrade: el intento termina y se reintenta (no cuelga la cola para siempre)', async () => {
+    // Node cierra el socket sin emitir ni 'response' ni 'error'.
+    const { stats, row, connections } = await deliverTo(
+      'payment_intent.requires_action',
+      (socket) => {
+        socket.write(
+          'HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n'
+        );
+      }
+    );
+    expect(stats.retried).toBe(1);
+    expect(row.status).toBe('pending');
+    expect(row.status_code).toBeNull();
+    expect(row.last_error).toContain('without a final HTTP response');
+    expect(connections).toBe(1); // conecto: sin failover
+  });
+
+  it('200 recibido y conexion reseteada a mitad del body: cuenta como entregado', async () => {
+    const { stats, row, connections } = await deliverTo('dispute.under_review', (socket) => {
+      socket.write('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\na');
+      setTimeout(() => socket.resetAndDestroy(), DRIP_MS);
+    });
+    expect(stats.delivered).toBe(1);
+    expect(row.status).toBe('delivered');
+    expect(row.status_code).toBe(200);
+    expect(connections).toBe(1);
   });
 });
 
