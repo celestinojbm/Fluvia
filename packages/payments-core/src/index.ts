@@ -60,6 +60,7 @@ export {
 export {
   PaymentIntentService,
   type CreateIntentInput,
+  type ExportRange,
   type PaymentIntentDto,
   type TransitionOptions,
   type TxClient,

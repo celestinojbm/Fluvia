@@ -53,6 +53,7 @@ import {
 import { registerWebhookEndpointRoutes } from './routes/webhook-endpoints.js';
 import { registerWebhookEventRoutes } from './routes/webhook-events.js';
 import { registerDashboardRoutes } from './routes/dashboard.js';
+import { registerExportRoutes } from './routes/exports.js';
 import { registerSettlementRoutes } from './routes/settlements.js';
 import { registerCaseRoutes } from './routes/cases.js';
 import { createSecurity } from './security.js';
@@ -399,6 +400,14 @@ export function buildApp({
       reconciliationService,
       operationalCaseService,
       caseAdjustmentService,
+    });
+    // F6.5D: exports CSV de lectura por sesión (payments:read), auditados.
+    registerExportRoutes(app, {
+      security,
+      appPool,
+      paymentIntentService,
+      payoutService,
+      reconciliationService,
     });
   }
 

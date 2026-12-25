@@ -46,6 +46,13 @@ export interface PaymentIntentDto {
   updatedAt: string;
 }
 
+/** F6.5D: rango `[createdFrom, createdTo)` de un export; el tope lo pone el caller. */
+export interface ExportRange {
+  createdFrom?: string;
+  createdTo?: string;
+  limit: number;
+}
+
 export interface TransitionOptions {
   /** Obligatorio al pasar a `failed` (código del catálogo, jamás texto libre). */
   failureCode?: string;
@@ -186,6 +193,22 @@ export class PaymentIntentService {
       await this.emit(c, dto, to);
       return dto;
     }
+  }
+
+  /**
+   * F6.5D: filas para el export CSV. Client-bound, para que la lectura y su
+   * auditoría compartan transacción. Sin el tope de 100 de `list`: el caller
+   * decide el límite y detecta el exceso.
+   */
+  async listForExportIn(c: TxClient, range: ExportRange): Promise<PaymentIntentDto[]> {
+    const res = await c.query<IntentRow>(
+      `SELECT ${INTENT_COLUMNS} FROM payment_intents
+       WHERE ($1::timestamptz IS NULL OR created_at >= $1)
+         AND ($2::timestamptz IS NULL OR created_at < $2)
+       ORDER BY created_at DESC, id LIMIT $3`,
+      [range.createdFrom ?? null, range.createdTo ?? null, range.limit]
+    );
+    return res.rows.map(toDto);
   }
 
   /** Listado por tenant, mas reciente primero (paginacion simple por limit). */

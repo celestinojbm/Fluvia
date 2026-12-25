@@ -75,6 +75,15 @@ interface Messages {
   disputeEvidenceSubmitted: string;
   backToDashboard: string;
   sandboxNotice: string;
+  // export CSV (F6.5D)
+  exportTitle: string;
+  exportCsv: string;
+  exportFrom: string;
+  exportTo: string;
+  exportAll: string;
+  exportBadRange: string;
+  exportTooLarge: string;
+  exportFailed: string;
   // casos operativos + ajustes (F4-03c-ii)
   cases: string;
   casesTitle: string;
@@ -420,6 +429,15 @@ export const MESSAGES: Record<Locale, Messages> = {
     disputeEvidenceSubmitted: 'Evidencia enviada — en revisión por el banco.',
     backToDashboard: '← Volver al panel',
     sandboxNotice: 'Entorno de pruebas — no se mueve dinero real.',
+    exportTitle: 'Exportar a CSV',
+    exportCsv: 'Exportar CSV',
+    exportFrom: 'Desde (UTC)',
+    exportTo: 'Hasta, incluido (UTC)',
+    exportAll: 'Todas',
+    exportBadRange: 'El filtro no es válido. Revisa las fechas, vuelve atrás e inténtalo de nuevo.',
+    exportTooLarge:
+      'La exportación tiene demasiadas filas y no se generó, para no darte un archivo incompleto. Vuelve atrás, acota el filtro e inténtalo de nuevo.',
+    exportFailed: 'No se pudo generar la exportación. Vuelve atrás e inténtalo de nuevo.',
     cases: 'Casos',
     casesTitle: 'Casos operativos',
     casesEmpty: 'Sin casos operativos.',
@@ -773,6 +791,15 @@ export const MESSAGES: Record<Locale, Messages> = {
     disputeEvidenceSubmitted: 'Evidence submitted — under review by the bank.',
     backToDashboard: '← Back to dashboard',
     sandboxNotice: 'Test environment — no real money moves.',
+    exportTitle: 'Export to CSV',
+    exportCsv: 'Export CSV',
+    exportFrom: 'From (UTC)',
+    exportTo: 'To, inclusive (UTC)',
+    exportAll: 'All',
+    exportBadRange: 'The filter is not valid. Check the dates, go back and try again.',
+    exportTooLarge:
+      'The export has too many rows and was not generated, so you do not get an incomplete file. Go back, narrow the filter and try again.',
+    exportFailed: 'The export could not be generated. Go back and try again.',
     cases: 'Cases',
     casesTitle: 'Operational cases',
     casesEmpty: 'No operational cases.',

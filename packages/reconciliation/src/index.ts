@@ -290,6 +290,47 @@ export class ReconciliationService {
     });
   }
 
+  /**
+   * F6.5D: reporte + líneas para el export CSV. Client-bound, para que la
+   * lectura y su auditoría compartan transacción; el caller decide el límite.
+   */
+  async listEntriesForExportIn(
+    c: PoolClient,
+    reportId: string,
+    options: { status?: ReconciliationStatus; limit: number }
+  ): Promise<{ report: SettlementReportDto; entries: ReconciliationEntryDto[] }> {
+    const report = await c.query<ReportRow>(
+      `SELECT id, provider, currency, period_start, period_end, status, created_at, reconciled_at
+       FROM settlement_reports WHERE id = $1`,
+      [reportId]
+    );
+    if (!report.rows[0]) throw new SettlementReportNotFoundError();
+    const res = await c.query<{
+      provider_ref: string;
+      status: ReconciliationStatus;
+      ledger_amount: string | null;
+      provider_amount: string | null;
+      payment_intent_id: string | null;
+    }>(
+      `SELECT provider_ref, status, ledger_amount::text, provider_amount::text, payment_intent_id
+       FROM reconciliation_entries
+       WHERE report_id = $1 AND ($2::text IS NULL OR status = $2)
+       ORDER BY status, provider_ref
+       LIMIT $3`,
+      [reportId, options.status ?? null, options.limit]
+    );
+    return {
+      report: toReportDto(report.rows[0]),
+      entries: res.rows.map((r) => ({
+        providerRef: r.provider_ref,
+        status: r.status,
+        ledgerAmount: r.ledger_amount,
+        providerAmount: r.provider_amount,
+        paymentIntentId: r.payment_intent_id,
+      })),
+    };
+  }
+
   private async loadOpenReport(c: PoolClient, reportId: string): Promise<ReportRow> {
     const res = await c.query<ReportRow>(
       `SELECT id, provider, currency, period_start, period_end, status, created_at, reconciled_at
