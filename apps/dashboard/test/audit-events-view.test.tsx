@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { AuditEventsList } from '../app/lib/audit-events-view';
 import type { AuditEvent } from '../app/lib/api';
@@ -53,11 +53,13 @@ describe('AuditEventsList', () => {
       />
     );
     expect(screen.getByText('operational_case.resolved')).toBeInTheDocument();
-    expect(screen.getByText('Éxito')).toBeInTheDocument();
-    expect(screen.getByText('Fallo')).toBeInTheDocument();
+    // Los mismos textos son también opciones de los filtros: se mira la tabla.
+    const table = within(screen.getByRole('table'));
+    expect(table.getByText('Éxito')).toBeInTheDocument();
+    expect(table.getByText('Fallo')).toBeInTheDocument();
     // Riesgo reutiliza las etiquetas de severidad.
-    expect(screen.getByText('Media')).toBeInTheDocument();
-    expect(screen.getByText('Alta')).toBeInTheDocument();
+    expect(table.getByText('Media')).toBeInTheDocument();
+    expect(table.getByText('Alta')).toBeInTheDocument();
     // Paginación por cursor.
     const older = screen.getByRole('link', { name: 'Ver más antiguos →' });
     expect(older.getAttribute('href')).toBe('/o/o1/events?before=99');
