@@ -169,6 +169,9 @@ describe('filtros de auditoría', () => {
     'created_from=2026-03-10',
     'created_from=0000-01-01T00:00:00Z',
     'created_from=2026-03-10T00:00:00%2B23:00',
+    // Fracción válida para zod pero más larga de lo que Postgres sabe leer.
+    `created_from=2026-03-10T00:00:00.${'0'.repeat(150)}Z`,
+    `created_to=2026-03-10T00:00:00.${'0'.repeat(150)}Z`,
     'created_from=2026-03-11T00:00:00Z&created_to=2026-03-10T00:00:00Z',
     'created_from=2026-03-10T00:00:00Z&created_to=2026-03-10T00:00:00Z',
   ])('rechaza con 400 en vez de listar sin filtrar: ?%s', async (query) => {
