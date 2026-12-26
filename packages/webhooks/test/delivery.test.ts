@@ -572,6 +572,8 @@ describe('failover de conexion entre IPs validadas (V2-N2)', () => {
 });
 
 describe('plazo total por intento (webhook-delivery.md §3)', () => {
+  // `stats` cuenta TODO el lote, que puede traer reintentos vencidos de otra corrida
+  // sobre la misma BD: por eso es una cota minima y lo exacto se mira en la fila.
   // El `timeout` de http.request mide INACTIVIDAD del socket: cada byte lo
   // reinicia. Un receptor que gotea lo mantiene vivo sin responder nunca.
   // Goteo cada 50 ms contra un plazo de 400 ms: la inactividad jamas salta.
@@ -654,7 +656,7 @@ describe('plazo total por intento (webhook-delivery.md §3)', () => {
       await fanout(orgB, 'checkout_session.expired');
 
       const stats = await dripDeliverer().runOnce();
-      expect(stats.retried).toBe(1);
+      expect(stats.retried).toBeGreaterThanOrEqual(1);
 
       const row = await outcome(slow.id);
       expect(row.status).toBe('pending'); // reintento por calendario
@@ -687,7 +689,7 @@ describe('plazo total por intento (webhook-delivery.md §3)', () => {
         await fanout(org, 'checkout_session.completed');
 
         const stats = await dripDeliverer().runOnce();
-        expect(stats.delivered).toBe(1);
+        expect(stats.delivered).toBeGreaterThanOrEqual(1);
 
         // El receptor ya acepto (2xx): reintentar seria una entrega doble.
         const row = await outcome(endpoint.id);
@@ -735,7 +737,7 @@ describe('plazo total por intento (webhook-delivery.md §3)', () => {
         );
       }
     );
-    expect(stats.retried).toBe(1);
+    expect(stats.retried).toBeGreaterThanOrEqual(1);
     expect(row.status).toBe('pending');
     expect(row.status_code).toBeNull();
     expect(row.last_error).toContain('without a final HTTP response');
@@ -747,7 +749,7 @@ describe('plazo total por intento (webhook-delivery.md §3)', () => {
       socket.write('HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\na');
       setTimeout(() => socket.resetAndDestroy(), DRIP_MS);
     });
-    expect(stats.delivered).toBe(1);
+    expect(stats.delivered).toBeGreaterThanOrEqual(1);
     expect(row.status).toBe('delivered');
     expect(row.status_code).toBe(200);
     expect(connections).toBe(1);
