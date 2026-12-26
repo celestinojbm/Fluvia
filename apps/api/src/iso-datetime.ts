@@ -35,3 +35,15 @@ export function isoDateTimeWithOffset() {
       message: 'Invalid ISO datetime',
     });
 }
+
+/**
+ * Instante para filtros de rango sobre `timestamptz`. zod admite el año 0000 y
+ * offsets de hasta ±23:59; Postgres no, y sin este corte serían un 500. El
+ * offset real más extremo es +14:00.
+ */
+export function isoRangeInstant() {
+  return isoDateTimeWithOffset().refine(
+    (value) => !value.startsWith('0000') && !/[+-](1[5-9]|2\d):?\d{2}$/.test(value),
+    { message: 'datetime out of range' }
+  );
+}

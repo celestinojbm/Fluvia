@@ -5,6 +5,8 @@
  * para probar la lógica en CI sin red ni navegador.
  */
 
+import { auditApiParams, type AuditFilters } from './audit-filters';
+
 const DEFAULT_API = 'http://127.0.0.1:3000';
 
 export function apiBase(): string {
@@ -384,18 +386,24 @@ export interface AuditEventsPage {
   events: AuditEvent[];
   /** Cursor (id del último evento) para la página anterior/más antigua. */
   nextBefore: string | null;
+  /** No hubo listado: distinto de «cero eventos», que es una afirmación. */
+  failed: boolean;
 }
 
 export async function fetchAuditEvents(
-  opts: ClientOptions & { orgId: string; before?: string }
+  opts: ClientOptions & { orgId: string; before?: string; filters?: AuditFilters }
 ): Promise<AuditEventsPage> {
-  const params = new URLSearchParams({ limit: '50' });
+  const params = new URLSearchParams({ limit: '50', ...auditApiParams(opts.filters ?? {}) });
   if (opts.before) params.set('before', opts.before);
   const body = await apiGet<{ audit_events?: AuditEvent[]; next_before?: string | null }>(
     opts,
     `/v1/organizations/${encodeURIComponent(opts.orgId)}/audit-events?${params.toString()}`
   );
-  return { events: body?.audit_events ?? [], nextBefore: body?.next_before ?? null };
+  return {
+    events: body?.audit_events ?? [],
+    nextBefore: body?.next_before ?? null,
+    failed: !Array.isArray(body?.audit_events),
+  };
 }
 
 // --- superficie de pagos (F6.5A) — SOLO LECTURA por sesión ---

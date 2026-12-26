@@ -181,6 +181,21 @@ export interface ListAuditOptions {
   limit?: number;
   /** Cursor: solo eventos con id < before (orden descendente). */
   before?: string | number;
+  // Filtros (F6.5D): igualdad exacta, combinados con AND. Ausente = sin filtrar.
+  action?: string;
+  result?: AuditResult;
+  riskLevel?: RiskLevel;
+  actorId?: string;
+  /** Instante ISO con zona, INCLUSIVO. */
+  createdFrom?: string;
+  /** Instante ISO con zona, EXCLUSIVO. */
+  createdTo?: string;
+}
+
+export interface AuditPage {
+  events: AuditEventDto[];
+  /** Cursor de la página más antigua; null si esta es la última. */
+  nextBefore: string | null;
 }
 
 export class PlatformReasonRequiredError extends Error {
@@ -258,7 +273,22 @@ export class AuditReader {
   constructor(private readonly appPool: Pool) {}
 
   async list(tenantId: string, options: ListAuditOptions = {}): Promise<AuditEventDto[]> {
+    return (await this.page(tenantId, options)).events;
+  }
+
+  /** Página + cursor. Lee una fila de más para saber si hay más antiguas. */
+  async page(tenantId: string, options: ListAuditOptions = {}): Promise<AuditPage> {
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
+    const rows = await this.query(tenantId, limit + 1, options);
+    const events = rows.slice(0, limit);
+    return { events, nextBefore: rows.length > limit ? events[limit - 1]!.id : null };
+  }
+
+  private query(
+    tenantId: string,
+    maxRows: number,
+    options: ListAuditOptions
+  ): Promise<AuditEventDto[]> {
     return withTenantTransaction(this.appPool, tenantId, async (c) => {
       const res = await c.query<{
         id: string;
@@ -279,9 +309,24 @@ export class AuditReader {
                 result, risk_level, reason, ip, request_id, created_at
          FROM audit_events
          WHERE ($2::bigint IS NULL OR id < $2)
+           AND ($3::text IS NULL OR action = $3)
+           AND ($4::text IS NULL OR result = $4)
+           AND ($5::text IS NULL OR risk_level = $5)
+           AND ($6::uuid IS NULL OR actor_id = $6)
+           AND ($7::timestamptz IS NULL OR created_at >= $7)
+           AND ($8::timestamptz IS NULL OR created_at < $8)
          ORDER BY id DESC
          LIMIT $1`,
-        [limit, options.before ?? null]
+        [
+          maxRows,
+          options.before ?? null,
+          options.action ?? null,
+          options.result ?? null,
+          options.riskLevel ?? null,
+          options.actorId ?? null,
+          options.createdFrom ?? null,
+          options.createdTo ?? null,
+        ]
       );
       return res.rows.map((r) => ({
         id: r.id,

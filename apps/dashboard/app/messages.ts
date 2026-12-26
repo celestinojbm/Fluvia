@@ -153,6 +153,16 @@ interface Messages {
   resultSuccess: string;
   resultFailure: string;
   olderEvents: string;
+  eventsNoMatch: string;
+  eventsLoadFailed: string;
+  auditFilterTitle: string;
+  auditFilterActor: string;
+  auditFilterFrom: string;
+  auditFilterTo: string;
+  auditFilterApply: string;
+  auditFilterClear: string;
+  auditFilterByActor: string;
+  auditFilterInvalid: string;
   // superficie de pagos (F6.5A) — solo lectura por sesión
   payments: string;
   paymentsTitle: string;
@@ -496,6 +506,16 @@ export const MESSAGES: Record<Locale, Messages> = {
     resultSuccess: 'Éxito',
     resultFailure: 'Fallo',
     olderEvents: 'Ver más antiguos →',
+    eventsNoMatch: 'Ningún evento coincide con los filtros.',
+    eventsLoadFailed: 'No se pudieron cargar los eventos. Esto no significa que no haya.',
+    auditFilterTitle: 'Filtrar eventos de auditoría',
+    auditFilterActor: 'ID del actor',
+    auditFilterFrom: 'Desde (día UTC)',
+    auditFilterTo: 'Hasta (día UTC, incluido)',
+    auditFilterApply: 'Filtrar',
+    auditFilterClear: 'Quitar filtros',
+    auditFilterByActor: 'Ver solo los eventos de este actor',
+    auditFilterInvalid: 'No se buscó nada. Revisa estos filtros:',
     payments: 'Pagos',
     paymentsTitle: 'Pagos (payment intents)',
     paymentsEmpty: 'Sin pagos.',
@@ -850,6 +870,16 @@ export const MESSAGES: Record<Locale, Messages> = {
     resultSuccess: 'Success',
     resultFailure: 'Failure',
     olderEvents: 'Older →',
+    eventsNoMatch: 'No events match the filters.',
+    eventsLoadFailed: 'Could not load the events. This does not mean there are none.',
+    auditFilterTitle: 'Filter audit events',
+    auditFilterActor: 'Actor ID',
+    auditFilterFrom: 'From (UTC day)',
+    auditFilterTo: 'To (UTC day, inclusive)',
+    auditFilterApply: 'Filter',
+    auditFilterClear: 'Clear filters',
+    auditFilterByActor: 'Show only events by this actor',
+    auditFilterInvalid: 'Nothing was searched. Check these filters:',
     payments: 'Payments',
     paymentsTitle: 'Payments (payment intents)',
     paymentsEmpty: 'No payments.',

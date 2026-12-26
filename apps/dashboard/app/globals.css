@@ -393,6 +393,23 @@ code {
 .pager {
   margin: 1rem 0 0;
 }
+.audit-filters {
+  margin-bottom: 1.25rem;
+}
+.audit-filters .field-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+}
+.audit-filters select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.audit-filters [aria-invalid='true'] {
+  border-color: var(--bad);
+}
 
 .filters {
   display: flex;

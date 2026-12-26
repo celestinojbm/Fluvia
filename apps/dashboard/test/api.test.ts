@@ -267,7 +267,7 @@ describe('fetchAuditEvents', () => {
       orgId: 'o1',
       fetchImpl: fakeFetch(403, {}),
     });
-    expect(bad).toEqual({ events: [], nextBefore: null });
+    expect(bad).toEqual({ events: [], nextBefore: null, failed: true });
   });
 });
 

@@ -38,6 +38,8 @@ El test `packages/identity/test/rbac.test.ts` verifica la matriz completa celda 
 
 **`reconciliation:manage` (F4-03c)**: operación de conciliación por SESIÓN — trabajar casos (`operational_cases`: acknowledge/resolve) y **AUTORIZAR ajustes monetarios** con **four-eyes** (`case_adjustments`: proponer/aprobar/rechazar), bajo `/v1/organizations/:orgId/operational_cases/*` y `/case_adjustments/*`. Solo roles que gobiernan el dinero/conciliación (owner/admin/finance). **El four-eyes (aprobador ≠ proponente sobre umbral) NO se modela como permiso** — se exige por IDENTIDAD de usuario en el servicio y por CHECK en la BD (0030): dos personas distintas _con este permiso_ deben intervenir. Autorizar dinero exige actor humano (una API key jamás alcanza este plano).
 
+**Filtros de auditoría (F6.5D)**: `GET /v1/organizations/:orgId/audit-events` (permiso `audit:read`, sin cambios) acepta `action`, `result`, `risk_level`, `actor_id`, `created_from` (inclusivo) y `created_to` (exclusivo), combinados con AND. Un filtro desconocido o mal formado es un 400, nunca un listado sin filtrar. `next_before` es `null` en la última página.
+
 **Scopes de API keys (integración)**: `read`, `payments:write`, `customers:write`, `webhooks:manage`. Deliberadamente **no existe** scope de gestión de API keys: una key robada no puede crear más keys ni escalar — la gestión es exclusiva del plano de sesión con rol (`keys:manage`).
 
 Las pruebas de autorización (BOLA, escalada horizontal/vertical, planes no intercambiables) acompañan cada endpoint desde su primer PR (ver `apps/api/test/org-routes.test.ts`).
