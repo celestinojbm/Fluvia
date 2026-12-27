@@ -24,7 +24,13 @@ const FORMULA_START = /^\s*[=+\-@＝＋－＠\t\r]/;
  * español separa por `;`: lee `1,"pago;=1+1"` como `1,"pago` y `=1+1"`, porque
  * unas comillas a mitad de campo no protegen. Igual con tabulador y saltos.
  */
-const EMBEDDED_FORMULA = /(?<=[;\t\r\n][\s"]*)[=+\-@＝＋－＠]/g;
+const SEPARATOR = /[;\t\r\n]/;
+/**
+ * Tramo de espacios, comillas y separadores, con el operador que lo siga. Se
+ * consume entero en cada coincidencia: coste lineal. Un lookbehind de longitud
+ * variable aquí es cuadrático y bloquearía el event loop con texto hostil.
+ */
+const GAP_THEN_OPERATOR = /([\s";]+)([=+\-@＝＋－＠]?)/g;
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
 // `;` y tabulador: LibreOffice los toma también como separador, y ahí sí protegen.
 const NEEDS_QUOTES = /[",;\t\r\n]/;
@@ -32,7 +38,9 @@ const NEEDS_QUOTES = /[",;\t\r\n]/;
 export function csvCell(value: string | null): string {
   if (value === null) return '';
   // Un importe negativo es un número, no una fórmula.
-  const inner = value.replace(EMBEDDED_FORMULA, "'$&");
+  const inner = value.replace(GAP_THEN_OPERATOR, (all, gap: string, operator: string) =>
+    operator && SEPARATOR.test(gap) ? `${gap}'${operator}` : all
+  );
   const safe = FORMULA_START.test(value) && !PLAIN_NUMBER.test(value) ? `'${inner}` : inner;
   return NEEDS_QUOTES.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }

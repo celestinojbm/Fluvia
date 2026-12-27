@@ -43,6 +43,14 @@ describe('csvCell', () => {
     expect(csvCell(input)).toBe(expected);
   });
 
+  // El export serializa miles de celdas de un tercero en el hilo de la API: el
+  // coste debe ser lineal. Con retroceso cuadrático esto tarda minutos.
+  it.each([' ', '"', '\n', ';'])('stays linear on a long run of %j', (char) => {
+    const started = performance.now();
+    csvCell(`x${char.repeat(200_000)}y`);
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   it('neutralizes full-width operators', () => {
     expect(csvCell('＝1+1')).toBe("'＝1+1");
   });
