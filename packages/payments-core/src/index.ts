@@ -44,6 +44,14 @@ export {
   type PaymentLinkDto,
 } from './payment-links.js';
 export {
+  formatVeBankAccount,
+  maskVeBankAccount,
+  parseVeBankAccount,
+  type ParseVeBankAccountResult,
+  type VeBankAccount,
+  type VeBankAccountErrorCode,
+} from './ve-bank-account.js';
+export {
   MAX_REDIRECT_URL_LENGTH,
   REDIRECT_URL_RULE_MESSAGE,
   isSafeRedirectUrl,
