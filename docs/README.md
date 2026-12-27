@@ -34,6 +34,8 @@ Este directorio contiene los entregables de la **Fase 0 (Descubrimiento y decisi
 
 Documentos operativos y de gobernanza para agentes: [agents/STATE.md](agents/STATE.md), [agents/HANDOFF.md](agents/HANDOFF.md).
 
+Para enseñar el producto en local: [product/sandbox-demo-guide.md](product/sandbox-demo-guide.md).
+
 ## Auditorías
 
 | Documento | Contenido |

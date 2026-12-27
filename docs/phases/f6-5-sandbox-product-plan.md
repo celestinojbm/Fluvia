@@ -66,7 +66,7 @@ Proveedor real o adaptador (F5.1/F5.3) · credenciales reales · `live` · expos
 | Demo data | Dataset showroom determinista + `demo:reset` + guion |
 | Observability | Nada nuevo; smoke sobre metrics existentes |
 | Tests | Test de vista por página nueva + smoke e2e del recorrido demo |
-| Documentación | `docs/product/sandbox-demo-guide.md` (uso interno) |
+| Documentación | [`docs/product/sandbox-demo-guide.md`](../product/sandbox-demo-guide.md) (uso interno; **CANDIDATA en PR draft, 2026-12-27**, con `pnpm demo` y smoke de API del recorrido) |
 
 ## 9–10. Milestones (cada uno en PR(s) separados, con autorización individual)
 
