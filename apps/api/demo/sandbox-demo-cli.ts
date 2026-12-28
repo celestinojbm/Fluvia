@@ -1,7 +1,12 @@
 import { parseArgs } from 'node:util';
 import { loadConfig } from '@fluvia/config';
 import { createPool } from '@fluvia/db';
-import { DemoError, SandboxDemo, assertDemoAllowed } from './sandbox-demo.js';
+import {
+  DemoError,
+  SandboxDemo,
+  assertDemoAllowed,
+  assertLoopbackDatabase,
+} from './sandbox-demo.js';
 
 /** CLI de la demo: `pnpm demo <comando>` (raíz). Guion: docs/product/sandbox-demo-guide.md */
 
@@ -116,6 +121,7 @@ async function main(): Promise<void> {
   if (positionals.length > 1) throw new DemoError(`argumento de más: "${positionals[1]}"`);
   const config = loadConfig();
   assertDemoAllowed(config.env, values.api);
+  assertLoopbackDatabase(config.db.app);
   const appPool = createPool({ connectionString: config.db.app, max: 2 });
   try {
     const demo = new SandboxDemo({

@@ -12,7 +12,7 @@ import { ReconciliationService, type ReconciliationSummary } from '@fluvia/recon
  * PSE, el que abre y resuelve una disputa, y el que liquida los fondos.
  *
  * NO es una capacidad del producto. Reglas:
- *  - Solo corre en local/test y solo habla con una API en loopback.
+ *  - Solo corre en local/test, y solo contra una API y una BD en loopback.
  *  - No escribe SQL: pagos y disputas entran por el webhook FIRMADO del
  *    MockProvider sobre HTTP; la liberación y el informe, por los servicios
  *    normativos con RLS (rol fluvia_app).
@@ -46,6 +46,27 @@ export function assertDemoAllowed(env: string, apiUrl: string): void {
   }
   if (url.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname)) {
     throw new DemoError('la API de la demo debe ser http en loopback (127.0.0.1 o localhost)');
+  }
+}
+
+/**
+ * `release`, `settle-cash` y `settlement-report` escriben en la BD sin pasar por
+ * la API, y NODE_ENV vale `local` si no se define: sin esta guarda, un
+ * APP_DATABASE_URL remoto exportado en la shell asentaría en ese ledger.
+ * El mensaje no incluye la URL porque lleva la contraseña.
+ */
+export function assertLoopbackDatabase(connectionString: string): void {
+  let url: URL | undefined;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    url = undefined;
+  }
+  // `?host=` gana al host de la URL en el driver de PostgreSQL.
+  if (!url || !LOOPBACK_HOSTS.has(url.hostname) || url.searchParams.has('host')) {
+    throw new DemoError(
+      'la base de datos de la demo debe estar en loopback: revisa APP_DATABASE_URL'
+    );
   }
 }
 

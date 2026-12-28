@@ -48,7 +48,7 @@ node -e 'require("http").createServer((q,r)=>{console.log(q.headers["fluvia-topi
 
 ## 2. Quién hace de banco
 
-`pnpm demo` hace lo que en la vida real haría alguien de fuera: el banco o el proveedor. Solo funciona en local/test y contra una API en loopback.
+`pnpm demo` hace lo que en la vida real haría alguien de fuera: el banco o el proveedor. Solo funciona en local/test y contra una API y una base de datos en loopback.
 
 | Comando | Qué simula |
 |---|---|
@@ -80,7 +80,7 @@ node -e 'require("http").createServer((q,r)=>{console.log(q.headers["fluvia-topi
 | 11 | Terminal y Payouts | `settle-cash` de `3000` y el payout de abajo | `paid` |
 | 12 | Terminal, Conciliación y Casos | `settlement-report`; abre el caso y propón un ajuste | 2 cuadran, 1 sin registro; un caso crítico |
 | 13 | El mismo caso | Intenta aprobar tu propio ajuste | **Lo rechaza**: exige a una segunda persona |
-| 14 | Webhooks y Eventos | Revisa las entregas y la auditoría | Todo en `delivered`; cada acción humana con su autor |
+| 14 | Webhooks y Eventos | Revisa las entregas y la auditoría | Todo en `delivered`; links, reembolso y ajuste con su autor |
 
 El ID completo del pago, de la disputa y del comercio está en la pantalla de detalle o en su URL.
 
@@ -108,5 +108,6 @@ Son huecos reales del producto. Si alguien pregunta, esta es la respuesta.
 - **La liquidación no existe como proceso.** Nada en el producto pasa los fondos de pendiente a disponible ni ingresa dinero en caja; lo hace `pnpm demo`. Sin `release`, un reembolso se cancela con `insufficient_merchant_balance`. Sin `settle-cash`, un payout se queda en `in_transit`.
 - **Lo que pasa a caja deja de respaldar reembolsos.** Salen de `provider.clearing`, la misma cuenta que vacía `settle-cash`. No ingreses más de lo que vayas a pagar.
 - **No hay invitaciones de miembros.** Por eso el paso 13 solo enseña el rechazo. La aprobación por otra persona sí funciona y la cubre el smoke, que da de alta al segundo miembro por SQL.
+- **La auditoría no lo registra todo.** Responder a una disputa (paso 10) y crear un payout (paso 11) no dejan evento. No digas que «todo queda auditado».
 - **No hay formulario de payouts ni de carga de informes** en el panel.
 - **No hay proveedor real.** Los métodos de pago son del MockProvider.
