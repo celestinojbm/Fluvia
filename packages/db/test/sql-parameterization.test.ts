@@ -45,6 +45,8 @@ const ALLOWED_INTERPOLATIONS: Record<string, string> = {
   INTENT_COLUMNS: 'lista de columnas constante',
   DISPUTE_COLUMNS: 'lista de columnas constante',
   LINK_COLUMNS: 'lista de columnas constante',
+  INSTALLMENT_PLAN_COLUMNS: 'lista de columnas constante (#93, installment_plans)',
+  INSTALLMENT_COLUMNS: 'lista de columnas constante (#93, installments)',
   CASE_COLUMNS: 'lista de columnas constante',
   EVENT_COLUMNS: 'lista de columnas constante',
   KILL_SWITCH_COLUMNS: 'lista de columnas constante',
