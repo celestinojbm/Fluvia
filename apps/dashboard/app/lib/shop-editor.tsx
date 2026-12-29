@@ -386,13 +386,17 @@ const NEXT: Record<string, Array<{ status: string; label: string }>> = {
   shipped: [{ status: 'delivered', label: 'Entregado' }],
 };
 
-/** Avanzar la preparación de un pedido. Solo cobrados; la API lo vuelve a exigir. */
+/**
+ * Avanzar la preparación de un pedido. Solo cobrados; la API lo vuelve a
+ * exigir. Cancelar la entrega solo cabe cuando ya se devolvió todo el cobro.
+ */
 export function FulfillmentControl({
   orgId,
   orderId,
   status,
   fulfillment,
   paid,
+  refunded = false,
   canEdit,
 }: {
   orgId: string;
@@ -400,13 +404,17 @@ export function FulfillmentControl({
   status: string;
   fulfillment: 'pickup' | 'delivery';
   paid: boolean;
+  /** El cobro se devolvió entero: solo queda cancelar la entrega. */
+  refunded?: boolean;
   canEdit: boolean;
 }) {
   const [err, setErr] = useState<string | null>(null);
   const { busy, run } = useRunner(canEdit);
-  if (!paid) return <span className="fx-hint">Espera el cobro</span>;
+  if (!paid && !refunded) return <span className="fx-hint">Espera el cobro</span>;
   const options = (NEXT[status] ?? []).filter(
-    (o) => !(fulfillment === 'pickup' && o.status === 'shipped')
+    (o) =>
+      !(fulfillment === 'pickup' && o.status === 'shipped') &&
+      (o.status === 'cancelled') === refunded
   );
   if (!options.length) return null;
   const go = (next: string) =>
@@ -420,7 +428,7 @@ export function FulfillmentControl({
       else
         setErr(
           r.kind === 'http' && r.status === 409
-            ? 'No se puede: el pedido cambió o la venta no está anulada.'
+            ? 'No se puede: el pedido cambió. Recarga la página.'
             : errorMessage(r)
         );
     });

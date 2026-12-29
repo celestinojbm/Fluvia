@@ -152,16 +152,28 @@ export class ProviderEventService {
         `UPDATE program_provider_events SET status = $2, detail = $3, processed_at = now() WHERE id = $1`,
         [rowId, status, detail ?? null]
       );
-      if (status === 'unmatched') {
-        await openCase(c, {
-          tenantId,
-          caseType: 'unmatched_provider_event',
-          severity: 'medium',
-          subjectType: 'provider_event',
-          subjectId: rowId,
-          summary: `Evento ${ev.event_type} sin objeto correspondiente (todavía): se reintentará.`,
-          evidence: { source: ev.source, event_id: ev.event_id, detail },
-        });
+      if (status === 'unmatched' || status === 'failed') {
+        // Un solo caso por evento: si Operaciones ya lo cerró, el reintento
+        // sigue en silencio en vez de reabrirlo en cada pasada.
+        const known = await c.query(
+          `SELECT 1 FROM program_cases WHERE tenant_id = $1 AND case_type = 'unmatched_provider_event'
+              AND subject_type = 'provider_event' AND subject_id = $2`,
+          [tenantId, rowId]
+        );
+        if (!known.rowCount) {
+          await openCase(c, {
+            tenantId,
+            caseType: 'unmatched_provider_event',
+            severity: 'medium',
+            subjectType: 'provider_event',
+            subjectId: rowId,
+            summary:
+              status === 'unmatched'
+                ? `Evento ${ev.event_type} sin objeto correspondiente (todavía): se reintentará.`
+                : `Evento ${ev.event_type} que no se pudo aplicar: se reintentará.`,
+            evidence: { source: ev.source, event_id: ev.event_id, detail },
+          });
+        }
       } else if (status === 'applied' || status === 'ignored_out_of_order') {
         await autoResolveCase(
           c,
@@ -290,15 +302,25 @@ export class ProviderEventService {
     }
   }
 
-  /** Reintento controlado de eventos sin objeto, en orden de ocurrencia. */
+  /**
+   * Reintento controlado de eventos sin objeto. Toma los que llevan más tiempo
+   * sin intentarse (así los que nunca casan no bloquean a los nuevos) y los
+   * aplica en orden de ocurrencia. Incluye los recibidos cuyo proceso murió
+   * antes de aplicarlos: el proveedor los da por entregados y no los repite.
+   */
   async retryUnmatched(
     tenantId: string,
     limit = 100
   ): Promise<{ applied: number; stillUnmatched: number }> {
     const ids = await withProgramTx(this.appPool, tenantId, null, async (c) => {
       const res = await c.query<{ id: string }>(
-        `SELECT id FROM program_provider_events WHERE tenant_id = $1 AND status IN ('unmatched', 'failed')
-          ORDER BY occurred_at, received_at LIMIT $2`,
+        `SELECT id FROM (
+           SELECT id, occurred_at, received_at FROM program_provider_events
+            WHERE tenant_id = $1
+              AND (status IN ('unmatched', 'failed')
+                   OR (status = 'received' AND received_at < now() - interval '1 minute'))
+            ORDER BY processed_at NULLS FIRST, occurred_at, received_at LIMIT $2) AS batch
+          ORDER BY occurred_at, received_at`,
         [tenantId, limit]
       );
       return res.rows.map((r) => r.id);

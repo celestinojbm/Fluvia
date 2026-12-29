@@ -110,6 +110,12 @@ export class FluviaCardNetwork {
         final: true,
       });
     }
+    const captured = BigInt(auth.capturedWallet) + BigInt(auth.capturedCredit);
+    if ((auth.status === 'expired' || auth.status === 'reversed') && captured === 0n) {
+      // El cliente recuperó su reserva y no pagó: decir «aprobada» haría que
+      // el comercio diera por cobrada una venta que nadie va a liquidar.
+      return { outcome: 'declined', providerRef, failureCode: `authorization_${auth.status}` };
+    }
     return { outcome: 'approved', providerRef };
   }
 

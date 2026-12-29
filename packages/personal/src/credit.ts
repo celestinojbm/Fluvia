@@ -192,6 +192,12 @@ export async function lockLine(
   consumerId: string,
   currency: string
 ): Promise<LockedLine | null> {
+  // La línea puede no existir todavía: sin este candado, liberar garantía y
+  // aprobar la primera línea a la vez dejaría un límite sin respaldo.
+  await c.query(
+    `SELECT pg_advisory_xact_lock(hashtextextended('fluvia:credit-line:' || $1 || $2 || $3, 0))`,
+    [tenantId, consumerId, currency]
+  );
   const res = await c.query<LockedLine>(
     `SELECT id, consumer_id, currency, approved_limit::text, multiplier_bps, status, policy_id, risk_tier
        FROM credit_lines WHERE tenant_id = $1 AND consumer_id = $2 AND currency = $3 FOR UPDATE`,
@@ -221,6 +227,44 @@ export async function lineExposure(
     reserved: BigInt(r.reserved),
     available: BigInt(r.available),
   };
+}
+
+/** Límite que respalda una garantía con el multiplicador de la línea. */
+function backedLimit(collateral: bigint, multiplierBps: number): bigint {
+  return (collateral * BigInt(multiplierBps)) / 10_000n;
+}
+
+/** Baja el límite a lo que respalda la garantía restante. Exige la línea bloqueada. */
+async function lowerLimitToCollateral(
+  c: PoolClient,
+  input: {
+    tenantId: string;
+    consumerId: string;
+    line: LockedLine;
+    collateral: bigint;
+    reason: string;
+    actorUserId?: string;
+  }
+): Promise<bigint | null> {
+  const current = BigInt(input.line.approved_limit);
+  const backed = backedLimit(input.collateral, input.line.multiplier_bps);
+  if (input.line.status === 'closed' || backed >= current) return null;
+  await c.query(
+    `UPDATE credit_lines SET approved_limit = $2, version = version + 1, updated_at = now()
+      WHERE id = $1`,
+    [input.line.id, backed.toString()]
+  );
+  await recordLimitChange(c, {
+    tenantId: input.tenantId,
+    consumerId: input.consumerId,
+    lineId: input.line.id,
+    oldLimit: current,
+    newLimit: backed,
+    source: 'collateral_release',
+    reason: input.reason,
+    actorUserId: input.actorUserId ?? null,
+  });
+  return backed;
 }
 
 async function recordLimitChange(
@@ -340,24 +384,13 @@ export class CollateralService {
         if (remaining < requiredCollateral(exposure, line.multiplier_bps)) {
           throw new CollateralCommittedError();
         }
-        const backed = (remaining * BigInt(line.multiplier_bps)) / 10_000n;
-        if (backed < exp.limit) {
-          newLimit = backed;
-          await c.query(
-            `UPDATE credit_lines SET approved_limit = $2, version = version + 1, updated_at = now()
-              WHERE id = $1`,
-            [line.id, newLimit.toString()]
-          );
-          await recordLimitChange(c, {
-            tenantId,
-            consumerId,
-            lineId: line.id,
-            oldLimit: exp.limit,
-            newLimit,
-            source: 'collateral_release',
-            reason: 'Límite ajustado a la garantía restante',
-          });
-        }
+        newLimit = await lowerLimitToCollateral(c, {
+          tenantId,
+          consumerId,
+          line,
+          collateral: remaining,
+          reason: 'Límite ajustado a la garantía restante',
+        });
       }
       const id = randomUUID();
       const posted = await this.posting
@@ -467,6 +500,15 @@ export class CollateralService {
       clientKey: `apply:${input.approvalId}`,
       planId: null,
       overdueOnly: true,
+    });
+    const left = await this.posting.consumerBalances(c, tenantId, input.consumerId, input.currency);
+    await lowerLimitToCollateral(c, {
+      tenantId,
+      consumerId: input.consumerId,
+      line,
+      collateral: left.collateral,
+      reason: 'Garantía aplicada a deuda vencida: límite ajustado a la restante',
+      actorUserId: approver.userId,
     });
     await insertAuditEvent(c, {
       action: 'collateral.applied',
@@ -711,7 +753,17 @@ export class CreditService {
       if (app.status !== 'manual_review') throw new InvalidStateError('application', app.status);
       const limit = input.limit ?? BigInt(app.proposed_limit);
       if (input.decision === 'approve') {
-        if (limit <= 0n || limit > BigInt(app.proposed_limit)) {
+        // La propuesta se calculó con la garantía de aquel momento: desde
+        // entonces el cliente pudo liberarla. Manda la garantía de ahora.
+        const currency = app.currency.trim();
+        await lockLine(c, tenantId, app.consumer_id, currency);
+        const now = await this.posting.consumerBalances(c, tenantId, app.consumer_id, currency);
+        const multiplier = (app.decision as unknown as { multiplier_bps: number }).multiplier_bps;
+        if (
+          limit <= 0n ||
+          limit > BigInt(app.proposed_limit) ||
+          limit > backedLimit(now.collateral, Number(multiplier))
+        ) {
           throw new AmountExceedsError('collateral-backed proposed limit');
         }
       }
@@ -785,7 +837,7 @@ export class CreditService {
       if (line.status === 'closed') throw new InvalidStateError('credit_line', 'closed');
       const currency = line.currency.trim();
       const balances = await this.posting.consumerBalances(c, tenantId, line.consumer_id, currency);
-      const backed = (balances.collateral * BigInt(line.multiplier_bps)) / 10_000n;
+      const backed = backedLimit(balances.collateral, line.multiplier_bps);
       const policy = await loadPolicyById(c, line.policy_id);
       const maxLimit = policy.params.currencies[currency]?.maxLimit ?? 0n;
       if (input.newLimit > backed || input.newLimit > maxLimit) {
