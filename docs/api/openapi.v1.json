@@ -493,7 +493,7 @@
     },
     "/v1/customers": {
       "post": {
-        "summary": "Crear un customer (scope customers:write). Semántica tipo Stripe: el email no es único; se exige al menos uno de email/name/phone. metadata: hasta 50 claves (clave ≤40, valor ≤500).",
+        "summary": "Crear un customer (scope customers:write). Semántica tipo Stripe: el email no es único; se exige al menos uno de email/name/phone/id_document. metadata: hasta 50 claves (clave ≤40, valor ≤500).",
         "requestBody": {
           "required": true,
           "content": {
@@ -523,6 +523,22 @@
                     "type": "object",
                     "additionalProperties": {
                       "type": "string"
+                    }
+                  },
+                  "id_document": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["type", "number"],
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": ["ve_cedula"]
+                      },
+                      "number": {
+                        "type": "string",
+                        "maxLength": 40,
+                        "description": "Cédula venezolana: V o E + 1 a 8 dígitos. Se aceptan separadores (V-12.345.678); se guarda y se devuelve canónica (V12345678). No es verificación de identidad."
+                      }
                     }
                   }
                 }
@@ -572,7 +588,7 @@
         }
       },
       "post": {
-        "summary": "Actualizar un customer (scope customers:write). Update parcial: solo las claves presentes cambian; null en email/name/phone/description limpia el campo; metadata reemplaza la bolsa completa.",
+        "summary": "Actualizar un customer (scope customers:write). Update parcial: solo las claves presentes cambian; null en email/name/phone/description/id_document limpia el campo; metadata reemplaza la bolsa completa.",
         "parameters": [
           {
             "name": "id",

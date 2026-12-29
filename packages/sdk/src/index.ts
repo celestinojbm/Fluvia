@@ -84,7 +84,15 @@ export interface Customer {
   phone: string | null;
   description: string | null;
   metadata: Record<string, string>;
+  /** Documento de identidad canónico (`V12345678`) o `null`. */
+  id_document: CustomerIdDocument | null;
   created_at: string;
+}
+
+/** Documento de identidad del customer. Hoy solo cédula venezolana (V/E). */
+export interface CustomerIdDocument {
+  type: 've_cedula';
+  number: string;
 }
 
 export interface CheckoutSession {
@@ -162,6 +170,8 @@ export interface CustomerInput {
   phone?: string | null;
   description?: string | null;
   metadata?: Record<string, string>;
+  /** Se acepta con separadores (`V-12.345.678`); la respuesta lo trae canónico. `null` lo quita (solo update). */
+  id_document?: CustomerIdDocument | null;
 }
 export interface CreateCheckoutSessionInput {
   payment_intent_id: string;

@@ -124,3 +124,146 @@ describe('softDelete', () => {
     await expect(service.get(org, c.id)).rejects.toThrow(CustomerNotFoundError);
   });
 });
+
+describe('documento de identidad (#86 — cédula venezolana del cliente)', () => {
+  it('stores the cédula canonically and returns it in the DTO', async () => {
+    const c = await service.create(org, {
+      name: 'María',
+      id_document: { type: 've_cedula', number: 'v-12.345.678' },
+    });
+    expect(c.idDocument).toEqual({ type: 've_cedula', number: 'V12345678' });
+    expect((await service.get(org, c.id)).idDocument).toEqual({
+      type: 've_cedula',
+      number: 'V12345678',
+    });
+    const row = await ctx.admin.query<{ t: string; n: string }>(
+      'SELECT id_document_type AS t, id_document_number AS n FROM customers WHERE id = $1',
+      [c.id]
+    );
+    expect(row.rows[0]).toEqual({ t: 've_cedula', n: 'V12345678' });
+  });
+
+  it('defaults to null and counts as the only identifier', async () => {
+    expect((await service.create(org, { name: 'Sin doc' })).idDocument).toBeNull();
+    const onlyDoc = await service.create(org, {
+      id_document: { type: 've_cedula', number: 'E-81.234.567' },
+    });
+    expect(onlyDoc.idDocument?.number).toBe('E81234567');
+    expect(onlyDoc.name).toBeNull();
+  });
+
+  it('allows the same cédula on two customers (no uniqueness, like email)', async () => {
+    const doc = { type: 've_cedula' as const, number: 'V7654321' };
+    await service.create(org, { name: 'Uno', id_document: doc });
+    const two = await service.create(org, { name: 'Dos', id_document: doc });
+    expect(two.idDocument).toEqual(doc);
+  });
+
+  it('rejects invalid cédulas, unknown types and extra keys before touching the DB', async () => {
+    for (const number of ['12345678', 'J12345678', 'V123456789', 'V-0', 'V12345O78']) {
+      await expect(
+        service.create(org, { name: 'x', id_document: { type: 've_cedula', number } })
+      ).rejects.toThrow(/invalid Venezuelan cédula/);
+    }
+    await expect(
+      service.create(org, {
+        name: 'x',
+        id_document: { type: 'co_cc', number: '1020304050' } as unknown as {
+          type: 've_cedula';
+          number: string;
+        },
+      })
+    ).rejects.toThrow();
+    await expect(
+      service.create(org, {
+        name: 'x',
+        id_document: { type: 've_cedula', number: 'V1', verified: true } as unknown as {
+          type: 've_cedula';
+          number: string;
+        },
+      })
+    ).rejects.toThrow();
+  });
+
+  it('update sets, replaces and clears the document as a pair; other fields stay', async () => {
+    const c = await service.create(org, { name: 'Cambia', email: 'cambia@example.com' });
+    const set = await service.update(org, c.id, {
+      id_document: { type: 've_cedula', number: 'V 1.111.111' },
+    });
+    expect(set.idDocument).toEqual({ type: 've_cedula', number: 'V1111111' });
+    expect(set.email).toBe('cambia@example.com');
+
+    const renamed = await service.update(org, c.id, { name: 'Otro nombre' });
+    expect(renamed.idDocument).toEqual({ type: 've_cedula', number: 'V1111111' });
+
+    const cleared = await service.update(org, c.id, { id_document: null });
+    expect(cleared.idDocument).toBeNull();
+    const row = await ctx.admin.query<{ t: string | null; n: string | null }>(
+      'SELECT id_document_type AS t, id_document_number AS n FROM customers WHERE id = $1',
+      [c.id]
+    );
+    expect(row.rows[0]).toEqual({ t: null, n: null });
+
+    await expect(
+      service.update(org, c.id, { id_document: { type: 've_cedula', number: 'V' } })
+    ).rejects.toThrow(/invalid Venezuelan cédula/);
+  });
+
+  it('the engine enforces the pair, the known type and the canonical format (23514)', async () => {
+    const insert = (type: string | null, num: string | null) =>
+      ctx.admin.query(
+        `INSERT INTO customers (tenant_id, name, id_document_type, id_document_number)
+         VALUES ($1, 'motor', $2, $3)`,
+        [org, type, num]
+      );
+    const cases: Array<[string | null, string | null, string]> = [
+      ['ve_cedula', null, 'customers_id_document_pair'],
+      [null, 'V12345678', 'customers_id_document_pair'],
+      ['co_cc', '1020304050', 'customers_id_document_type_known'],
+      ['ve_cedula', 'V-12.345.678', 'customers_id_document_format'], // no canónica
+      ['ve_cedula', 'V012345', 'customers_id_document_format'],
+      ['ve_cedula', 'V123456789', 'customers_id_document_format'],
+      ['ve_cedula', 'v12345678', 'customers_id_document_format'],
+      ['ve_cedula', 'J12345678', 'customers_id_document_format'],
+    ];
+    for (const [type, num, constraint] of cases) {
+      await expect(insert(type, num)).rejects.toMatchObject({ code: '23514', constraint });
+    }
+    await expect(insert('ve_cedula', 'E1')).resolves.toBeDefined();
+    await expect(insert(null, null)).resolves.toBeDefined();
+  });
+
+  it('the runtime role (RLS) cannot write a malformed document either', async () => {
+    const c = await service.create(org, { name: 'Runtime' });
+    const client = await ctx.app.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [org]);
+      await expect(
+        client.query(
+          `UPDATE customers SET id_document_type = 've_cedula', id_document_number = 'V-1'
+           WHERE id = $1`,
+          [c.id]
+        )
+      ).rejects.toMatchObject({ code: '23514' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  it('erase (TM-05) wipes the document together with the rest of the PII', async () => {
+    const c = await service.create(org, {
+      name: 'Borrable',
+      id_document: { type: 've_cedula', number: 'V-23.456.789' },
+    });
+    await service.erase(org, c.id);
+    const row = await ctx.admin.query<{ t: string | null; n: string | null; leak: boolean }>(
+      `SELECT id_document_type AS t, id_document_number AS n,
+              customers::text LIKE '%23456789%' AS leak
+       FROM customers WHERE id = $1`,
+      [c.id]
+    );
+    expect(row.rows[0]).toEqual({ t: null, n: null, leak: false });
+  });
+});
