@@ -339,7 +339,7 @@ describe('ReconciliationWatchdog (F4-02)', () => {
   it('la espera cuenta desde el cierre del periodo, no desde que se creó el reporte', async () => {
     const org = await newTenant('RW-EARLY');
     const merchant = await newMerchant(org);
-    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
     await seedSucceededAttempt(org, merchant, 'rw_early_1', 7_000, hoursAgo(10));
     await seedSucceededAttempt(org, merchant, 'rw_early_2', 8_000, hoursAgo(9));
     const period = (start: number) =>
