@@ -100,6 +100,8 @@ export interface HostedCheckoutView {
    * cobrado): este checkout ya no puede cobrar. Sin datos del otro checkout.
    */
   saleClosed: boolean;
+  /** El comercio desactivó el enlace de este checkout: ya no puede empezar un cobro. */
+  linkInactive: boolean;
 }
 
 export interface CreateCheckoutSessionInput {
@@ -384,6 +386,8 @@ export class CheckoutSessionService {
    * completed (intent cobrado, aunque luego se devolviera) | expired (TTL
    * vencido sin cobro en curso). Solo transiciona una vez; una segunda consulta
    * ve el estado terminal sin re-emitir. Mismo criterio que el barrido (0085).
+   * Bloquea también el intent: tras esperar a una confirmación, decide con el
+   * estado que esta dejó y no con el de la instantánea previa.
    */
   private async syncStatusIn(
     c: TxClient,
@@ -402,6 +406,7 @@ export class CheckoutSessionService {
       intent_currency: string;
       expired_now: boolean;
       sale_closed: boolean;
+      link_inactive: boolean;
     }>(
       `SELECT cs.id, cs.payment_intent_id, cs.status, cs.success_url, cs.cancel_url, cs.expires_at,
               i.status AS intent_status, i.amount::text AS intent_amount, i.currency AS intent_currency,
@@ -410,11 +415,15 @@ export class CheckoutSessionService {
                  SELECT 1 FROM payment_intents o
                  WHERE o.single_charge_link_id = i.single_charge_link_id
                    AND o.id <> i.id AND NOT (o.status = ANY($2::text[]))
-              )) AS sale_closed
+              )) AS sale_closed,
+              EXISTS (
+                 SELECT 1 FROM payment_links l
+                 WHERE l.id = i.payment_link_id AND l.status <> 'active'
+              ) AS link_inactive
        FROM checkout_sessions cs
        JOIN payment_intents i ON i.id = cs.payment_intent_id
        WHERE cs.id = $1
-       FOR UPDATE OF cs`,
+       FOR UPDATE OF cs FOR SHARE OF i`,
       [sessionId, SALE_RELEASING_STATUSES]
     );
     const row = res.rows[0];
@@ -454,6 +463,7 @@ export class CheckoutSessionService {
         currency: row.intent_currency.trim(),
       },
       saleClosed: row.sale_closed,
+      linkInactive: row.link_inactive,
     };
   }
 

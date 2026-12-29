@@ -33,6 +33,7 @@ interface BillView {
   status: string;
   remainder: number;
   charged: number;
+  refunded: number;
   parts: Array<{ label: string | null; amount: number; charge: string; pay_url: string | null }>;
 }
 
@@ -185,7 +186,7 @@ export function TrackingClient() {
           <>
             <p>
               {bill.status === 'paid'
-                ? `Pagada: ${money(bill.charged, bill.currency)}. Confirmado por el sistema de pagos.`
+                ? `Pagada: ${money(bill.charged + bill.refunded, bill.currency)}. Confirmado por el sistema de pagos.${bill.refunded > 0 ? ` Te devolvieron ${money(bill.refunded, bill.currency)}.` : ''}`
                 : `Pagado y confirmado: ${money(bill.charged, bill.currency)} de ${money(bill.total, bill.currency)}.`}
             </p>
             <ul className="order-lines">

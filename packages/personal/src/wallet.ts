@@ -332,7 +332,7 @@ export class WalletService {
       currency?: string;
       failureCode?: string;
     }
-  ): Promise<'applied' | 'ignored_out_of_order' | 'unmatched'> {
+  ): Promise<'applied' | 'already_applied' | 'ignored_out_of_order' | 'unmatched'> {
     const res = await c.query<FundingRow>(
       `SELECT * FROM wallet_fundings WHERE tenant_id = $1 AND provider_ref = $2 FOR UPDATE`,
       [tenantId, input.providerRef]
@@ -361,8 +361,9 @@ export class WalletService {
             },
           },
         });
+        return 'ignored_out_of_order';
       }
-      return 'ignored_out_of_order';
+      return 'already_applied';
     }
     if (input.result === 'confirmed') {
       if (
@@ -709,12 +710,14 @@ export class WalletService {
     let resolved = 0;
     let still = 0;
     for (const { id, consumer_id, interrupted } of pending) {
-      const decision = await this.funding.queryWithdrawal(id).catch(() => null);
+      // `undefined`: el proveedor no contestó. No dice nada del retiro, así que
+      // una caída suya no convierte en incierto a ninguno.
+      const decision = await this.funding.queryWithdrawal(id).catch(() => undefined);
       if (!decision || decision.outcome === 'pending') {
         still++;
         // Ni resultado ni rastro en el proveedor pasados 5 minutos: el proceso
         // murió a medias. Sin caso, nadie sabría que hay dinero retenido.
-        if (!decision && interrupted) {
+        if (decision === null && interrupted) {
           await withProgramTx(this.appPool, tenantId, null, (c) =>
             this.markWithdrawalUncertain(c, tenantId, id, consumer_id)
           );

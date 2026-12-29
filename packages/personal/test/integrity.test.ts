@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   AmountExceedsError,
   FluviaCardNetwork,
+  type FundingProviderAdapter,
   IdempotencyMismatchError,
   type ProgramActor,
 } from '../src/index.js';
@@ -190,6 +191,31 @@ describe('procesos interrumpidos', () => {
     expect(open.map((x) => x.subjectId)).not.toContain(recent);
   });
 
+  it('si el proveedor no contesta, un retiro sano sigue en proceso y sin caso', async () => {
+    const c = await newConsumer(h);
+    await fund(h, c.id, 80_000n);
+    const t = await h.s.wallet.withdraw(
+      h.program,
+      c.id,
+      { amount: 10_000n, currency: 'VES', destination: 'sim:pending', clientKey: key() },
+      c.actor
+    );
+    await h.ctx.admin.query(
+      `UPDATE wallet_transfers SET created_at = now() - interval '1 hour' WHERE id = $1`,
+      [t.id]
+    );
+    const provider = (h.s.wallet as unknown as { funding: FundingProviderAdapter }).funding;
+    const down = vi.spyOn(provider, 'queryWithdrawal').mockRejectedValue(new Error('timeout'));
+    try {
+      await h.s.wallet.resolveUncertainWithdrawals(h.program);
+    } finally {
+      down.mockRestore();
+    }
+    expect((await h.s.wallet.getTransfer(h.program, t.id)).status).toBe('processing');
+    const open = await h.s.cases.list(h.program, { caseType: 'uncertain_withdrawal' });
+    expect(open.map((x) => x.subjectId)).not.toContain(t.id);
+  });
+
   it('una compra autorizada que caducó sin capturarse se informa como rechazada', async () => {
     const c = await newConsumer(h);
     await fund(h, c.id, 50_000n);
@@ -300,6 +326,98 @@ describe('eventos sin objeto', () => {
     );
     await h.s.events.retryUnmatched(h.program);
     expect((await bal(h, c.id)).available).toBe(5_000n);
+  });
+
+  /** El efecto se guardó, pero el proceso murió antes de anotar el resultado. */
+  const replay = async (source: string, eventId: string) => {
+    await h.ctx.admin.query(
+      `UPDATE program_provider_events
+          SET status = 'received', processed_at = NULL, received_at = now() - interval '10 minutes'
+        WHERE tenant_id = $1 AND source = $2 AND event_id = $3`,
+      [h.program, source, eventId]
+    );
+    await h.s.events.retryUnmatched(h.program);
+    const r = await h.ctx.admin.query<{ status: string }>(
+      `SELECT status FROM program_provider_events
+        WHERE tenant_id = $1 AND source = $2 AND event_id = $3`,
+      [h.program, source, eventId]
+    );
+    return r.rows[0]!.status;
+  };
+
+  it('un ingreso ya acreditado se anota aplicado al retomarlo: no hay descuadre inventado', async () => {
+    const c = await newConsumer(h);
+    const req = await h.s.wallet.requestFunding(
+      h.program,
+      c.id,
+      { amount: 5_000n, currency: 'VES', method: 'mobile_payment', clientKey: key() },
+      c.actor
+    );
+    const eventId = key('evt');
+    await h.s.events.ingest(h.program, {
+      source: 'funding',
+      eventId,
+      eventType: 'funding.confirmed',
+      payload: { provider_ref: req.funding.providerRef, amount: '5000', currency: 'VES' },
+    });
+    expect(await replay('funding', eventId)).toBe('applied');
+    expect((await bal(h, c.id)).available).toBe(5_000n);
+  });
+
+  it('un paso de envío ya superado no queda como fallo permanente', async () => {
+    const c = await newConsumer(h);
+    const card = await h.s.cards.issue(
+      h.program,
+      c.id,
+      {
+        form: 'physical',
+        currency: 'VES',
+        shipping: { addressLine: 'Av. Bolívar 1', city: 'Caracas' },
+      },
+      c.actor
+    );
+    const ids: Record<string, string> = {};
+    for (const status of ['produced', 'shipped', 'delivered']) {
+      ids[status] = key('evt');
+      const r = await h.s.events.ingest(h.program, {
+        source: 'issuer',
+        eventId: ids[status]!,
+        eventType: 'shipment.updated',
+        payload: { card_id: card.id, status },
+      });
+      expect(r.status).toBe('applied');
+    }
+    expect(await replay('issuer', ids.shipped!)).toBe('applied');
+  });
+
+  it('una autorización que se retoma tarde no retiene dinero: la red ya la dio por caducada', async () => {
+    const c = await newConsumer(h);
+    await fund(h, c.id, 50_000n);
+    const card = await h.s.cards.issue(
+      h.program,
+      c.id,
+      { form: 'virtual', currency: 'VES' },
+      c.actor
+    );
+    const late = { id: key('evt'), ref: key('net') };
+    await h.ctx.admin.query(
+      `INSERT INTO program_provider_events
+         (tenant_id, source, event_id, event_type, occurred_at, received_at, payload)
+       VALUES ($1, 'network', $2, 'authorization.request', now(), now() - interval '10 minutes', $3)`,
+      [
+        h.program,
+        late.id,
+        JSON.stringify({
+          card_id: card.id,
+          amount: '15000',
+          currency: 'VES',
+          merchant_name: 'Farmacia',
+          network_ref: late.ref,
+        }),
+      ]
+    );
+    expect(await replay('network', late.id)).toBe('ignored_out_of_order');
+    expect(await bal(h, c.id)).toMatchObject({ available: 50_000n, held: 0n });
   });
 
   it('un evento que no se puede aplicar abre un caso', async () => {
