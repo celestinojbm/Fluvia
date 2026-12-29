@@ -292,9 +292,9 @@ describe('settlement report entries', () => {
     await adminPool.query(
       `INSERT INTO reconciliation_entries
          (report_id, tenant_id, provider, provider_ref, status,
-          ledger_amount, ledger_currency, provider_amount)
-       VALUES ($1, $2, 'mock', 'otra-moneda', 'currency_mismatch', 1000, 'JPY', 1000)`,
-      [report, orgA]
+          ledger_amount, ledger_currency, provider_amount, payment_intent_id)
+       VALUES ($1, $2, 'mock', 'otra-moneda', 'currency_mismatch', 1000, 'JPY', 1000, $3)`,
+      [report, orgA, await createIntent(orgA, merchantA, '1000', '2026-01-05T00:00:00Z')]
     );
     const rows = parse(
       (await get(orgA, `settlement_reports/${report}/entries?status=currency_mismatch`)).body
