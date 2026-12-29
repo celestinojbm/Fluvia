@@ -188,34 +188,103 @@ function ipv6ToBytes(ip: string): number[] | null {
   return bytes;
 }
 
+/**
+ * Bloques IPv4 que NO son destino válido de un webhook (R-11). Fuente: registro
+ * IANA «IPv4 Special-Purpose Address Registry» (RFC 6890 y sucesoras): todo
+ * bloque no alcanzable globalmente, más los de documentación y benchmarking,
+ * que nadie legítimo sirve y que algunas redes enrutan internamente.
+ * `192.0.0.0/24` incluye dos anycast globales (PCP/TURN, `.9`/`.10`); ningún
+ * receptor de webhooks vive ahí, así que se bloquea el bloque entero.
+ */
+const IPV4_DENY_CIDRS: readonly (readonly [string, number])[] = [
+  ['0.0.0.0', 8], // «this network» (RFC 791)
+  ['10.0.0.0', 8], // privada (RFC 1918)
+  ['100.64.0.0', 10], // CGNAT compartida (RFC 6598)
+  ['127.0.0.0', 8], // loopback
+  ['169.254.0.0', 16], // link-local: metadata de la nube (169.254.169.254)
+  ['172.16.0.0', 12], // privada (RFC 1918)
+  ['192.0.0.0', 24], // asignaciones de protocolo IETF (RFC 6890), p. ej. 192.0.0.170 NAT64
+  ['192.0.2.0', 24], // TEST-NET-1 (RFC 5737)
+  ['192.88.99.0', 24], // anycast de relays 6to4, deprecado (RFC 7526)
+  ['192.168.0.0', 16], // privada (RFC 1918)
+  ['198.18.0.0', 15], // benchmarking (RFC 2544): suele estar en redes de laboratorio internas
+  ['198.51.100.0', 24], // TEST-NET-2 (RFC 5737)
+  ['203.0.113.0', 24], // TEST-NET-3 (RFC 5737)
+  ['224.0.0.0', 4], // multicast
+  ['240.0.0.0', 4], // reservado + broadcast 255.255.255.255
+];
+
+function ipv4ToInt(ip: string): number {
+  return ip.split('.').reduce((acc, octet) => acc * 256 + Number(octet), 0);
+}
+
+const IPV4_DENY_RANGES = IPV4_DENY_CIDRS.map(([base, prefix]) => {
+  const size = 2 ** (32 - prefix);
+  const start = ipv4ToInt(base);
+  return { start, end: start + size - 1 };
+});
+
+/**
+ * Bloques DENTRO de `2000::/3` (unicast global) que tampoco son destino válido.
+ * Fuera de `2000::/3` todo se rechaza por estructura (ver {@link isPrivateIp}).
+ */
+const IPV6_GLOBAL_DENY_PREFIXES: readonly (readonly [readonly number[], number])[] = [
+  // `2001::/23` asignaciones IETF: Teredo `2001::/32` (lleva una IPv4 ofuscada
+  // dentro), benchmarking `2001:2::/48`, ORCHID. Ningún receptor vive ahí.
+  [[0x20, 0x01, 0x00], 23],
+  [[0x20, 0x01, 0x0d, 0xb8], 32], // documentación (RFC 3849)
+  // 6to4 `2002::/16` (deprecado, RFC 7526): los bytes 2-5 son una IPv4 que un
+  // relay 6to4 entrega tal cual — `2002:a9fe:a9fe::` llega a 169.254.169.254.
+  [[0x20, 0x02], 16],
+  [[0x3f, 0xff, 0x00], 20], // documentación (RFC 9637)
+];
+
+function hasPrefix(bytes: readonly number[], prefix: readonly number[], bits: number): boolean {
+  for (let i = 0; i * 8 < bits; i++) {
+    const take = Math.min(8, bits - i * 8);
+    const mask = (0xff << (8 - take)) & 0xff;
+    if ((bytes[i]! & mask) !== (prefix[i]! & mask)) return false;
+  }
+  return true;
+}
+
+/**
+ * `true` si la IP NO es un destino aceptable para un webhook saliente (R-11,
+ * webhook-delivery.md §4). Falla cerrado: cualquier cosa que no sea una IP
+ * parseable cuenta como privada.
+ *
+ * IPv6 se decide por estructura, no por lista de prohibidos: solo `2000::/3`
+ * (el unicast global de IANA) puede ser público. Así quedan fuera de una vez
+ * loopback, unspecified, ULA, link-local, site-local `fec0::/10` (deprecado,
+ * pero algunos stacks lo enrutan), multicast, discard `100::/64`, NAT64 de uso
+ * local `64:ff9b:1::/48`, SRv6 `5f00::/16` y cualquier bloque que IANA asigne
+ * mañana. Las dos formas que llevan una IPv4 dentro se evalúan por esa IPv4:
+ *  - v4-mapped `::ffff:a.b.c.d`;
+ *  - NAT64 bien conocido `64:ff9b::/96` (RFC 6052): con DNS64, un host IPv6
+ *    resuelve así un receptor IPv4 legítimo, pero `64:ff9b::7f00:1` es
+ *    127.0.0.1 a través del traductor.
+ */
 export function isPrivateIp(ip: string): boolean {
   const family = isIP(ip);
   if (family === 4) {
-    const [a, b] = ip.split('.').map(Number) as [number, number];
-    if (a === 0 || a === 10 || a === 127) return true; // this-net, RFC1918, loopback
-    if (a === 100 && b! >= 64 && b! <= 127) return true; // CGNAT 100.64/10
-    if (a === 169 && b === 254) return true; // link-local / metadata
-    if (a === 172 && b! >= 16 && b! <= 31) return true; // RFC1918
-    if (a === 192 && b === 168) return true; // RFC1918
-    if (a >= 224) return true; // multicast + reservado
-    return false;
+    const n = ipv4ToInt(ip);
+    return IPV4_DENY_RANGES.some((r) => n >= r.start && n <= r.end);
   }
   if (family === 6) {
     const b = ipv6ToBytes(ip);
     if (!b) return true; // IPv6 no parseable ⇒ rechazar por defecto
-    const z10 = b.slice(0, 10).every((x) => x === 0);
+    const embeddedV4 = () => b.slice(12).join('.');
     // v4-mapped ::ffff:a.b.c.d → evaluar el IPv4 embebido con la denylist v4.
-    if (z10 && b[10] === 0xff && b[11] === 0xff) return isPrivateIp(b.slice(12).join('.'));
-    if (b.every((x) => x === 0)) return true; // unspecified ::
-    if (b.slice(0, 15).every((x) => x === 0) && b[15] === 1) return true; // loopback ::1
-    // v4-compatible ::a.b.c.d (obsoleto) con IPv4 embebido no trivial → evaluarlo.
-    if (z10 && b[10] === 0 && b[11] === 0 && !(b[12] === 0 && b[13] === 0 && b[14] === 0)) {
-      return isPrivateIp(b.slice(12).join('.'));
+    if (b.slice(0, 10).every((x) => x === 0) && b[10] === 0xff && b[11] === 0xff) {
+      return isPrivateIp(embeddedV4());
     }
-    if ((b[0]! & 0xfe) === 0xfc) return true; // ULA fc00::/7 (fc/fd)
-    if (b[0] === 0xfe && (b[1]! & 0xc0) === 0x80) return true; // link-local fe80::/10
-    if (b[0] === 0xff) return true; // multicast ff00::/8
-    return false;
+    // NAT64 bien conocido 64:ff9b::/96 → evaluar el IPv4 embebido.
+    if (hasPrefix(b, [0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0], 96)) {
+      return isPrivateIp(embeddedV4());
+    }
+    // Fuera de 2000::/3 no hay unicast global: rechazar.
+    if ((b[0]! & 0xe0) !== 0x20) return true;
+    return IPV6_GLOBAL_DENY_PREFIXES.some(([prefix, bits]) => hasPrefix(b, prefix, bits));
   }
   return true; // no es una IP: rechazar por defecto
 }
