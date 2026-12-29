@@ -13,7 +13,8 @@
     "build": "tsc --noEmit",
     "test": "vitest run",
     "gen:fsm-seed": "tsx scripts/gen-fsm-seed.ts",
-    "kill-switch": "tsx src/kill-switch-cli.ts"
+    "kill-switch": "tsx src/kill-switch-cli.ts",
+    "customer-charges": "tsx src/customer-charges-cli.ts"
   },
   "dependencies": {
     "@fluvia/audit": "workspace:*",
