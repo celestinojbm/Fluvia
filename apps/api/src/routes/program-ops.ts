@@ -541,7 +541,12 @@ export function registerProgramOpsRoutes(
     app.post(
       '/v1/organizations/:orgId/uncertain/resolve',
       { preHandler: [security.session, security.org('reconciliation:manage')] },
-      async (req) => snake(await resolver.resolveTenant(req.org!.organizationId))
+      async (req) => {
+        // El texto del error es interno (puede citar el motor): va al registro.
+        const { errors, ...counts } = await resolver.resolveTenant(req.org!.organizationId);
+        if (errors.length) req.log.error({ errors }, 'uncertain payments could not be applied');
+        return snake(counts);
+      }
     );
   }
 }

@@ -64,6 +64,10 @@ export interface BillDto {
   allocated: bigint;
   remainder: bigint;
   charged: bigint;
+  /** Devuelto de lo cobrado en esta cuenta, siga viva la fracción o no. */
+  refunded: bigint;
+  /** Todo lo que falta es dinero ya cobrado y devuelto: se puede cerrar así. */
+  closableRefunded: boolean;
   /** Cobros confirmados sobre fracciones anuladas: requieren revisión. */
   anomalies: Array<{ allocationId: string; paymentIntentId: string }>;
   createdAt: string;
@@ -350,6 +354,50 @@ export class BillService {
     const bill = await this.getIn(c, billId);
     if (bill.status !== 'open') return bill;
     if (bill.charged !== bill.total) return bill;
+    return this.closeIn(c, tenantId, billId, 'bill_paid', { total: bill.total.toString() }, null);
+  }
+
+  /**
+   * Cierra una cuenta cuya única diferencia es dinero cobrado y DEVUELTO (una
+   * cortesía, un cliente que se fue): no se vuelve a cobrar. Decisión explícita
+   * del personal, con motivo; sin ella la mesa seguiría ocupada.
+   */
+  async closeRefunded(
+    tenantId: string,
+    access: VenueAccess,
+    billId: string,
+    input: { reason: string; expectedVersion: number }
+  ): Promise<BillDto> {
+    return withTenantTransaction(this.appPool, tenantId, async (c) => {
+      await this.lockIn(c, tenantId, access, billId, input.expectedVersion);
+      const bill = await this.getIn(c, billId);
+      if (!bill.closableRefunded) {
+        throw new BillAllocationError('Only bills whose missing amount was refunded can be closed');
+      }
+      return this.closeIn(
+        c,
+        tenantId,
+        billId,
+        'bill_closed_refunded',
+        {
+          total: bill.total.toString(),
+          charged: bill.charged.toString(),
+          refunded: bill.refunded.toString(),
+          reason: input.reason.trim(),
+        },
+        access.userId
+      );
+    });
+  }
+
+  private async closeIn(
+    c: PoolClient,
+    tenantId: string,
+    billId: string,
+    event: 'bill_paid' | 'bill_closed_refunded',
+    payload: Record<string, string>,
+    actorId: string | null
+  ): Promise<BillDto> {
     const upd = await c.query<{ order_id: string }>(
       `UPDATE dining_bills SET status = 'paid', closed_at = now(), version = version + 1
         WHERE id = $1 AND status = 'open' RETURNING order_id`,
@@ -368,9 +416,9 @@ export class BillService {
           o.rows[0].branch_id,
           upd.rows[0].order_id,
           null,
-          'bill_paid',
-          { total: bill.total.toString() },
-          null
+          event,
+          payload,
+          actorId
         );
       }
     }
@@ -475,6 +523,7 @@ export class BillService {
       .filter((a) => a.charge === 'charged')
       .reduce((s, a) => s + a.amount - a.refunded, 0n);
     const total = BigInt(row.total);
+    const refunded = allocations.reduce((s, a) => s + a.refunded, 0n);
     return {
       id: row.id,
       orderId: row.order_id,
@@ -496,8 +545,15 @@ export class BillService {
       })),
       allocations,
       allocated,
-      remainder: total - allocated,
+      // Cerrada: lo que se devuelva después ya no está por cobrar.
+      remainder: row.status === 'open' ? total - allocated : 0n,
       charged,
+      refunded,
+      closableRefunded:
+        row.status === 'open' &&
+        refunded > 0n &&
+        total - charged <= refunded &&
+        liveAllocs.every((a) => a.charge === 'charged' || a.charge === 'refunded'),
       anomalies: allocations
         .filter((a) => a.voided && a.charge === 'charged' && a.chargeIntentId)
         .map((a) => ({ allocationId: a.id, paymentIntentId: a.chargeIntentId! })),

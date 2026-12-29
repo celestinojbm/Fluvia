@@ -19,6 +19,7 @@ import {
 let ctx: TestContext;
 let service: PaymentLinkService;
 let intents: PaymentIntentService;
+let checkout: CheckoutSessionService;
 let org: string;
 let orgB: string;
 let merchantId: string;
@@ -30,7 +31,7 @@ async function createLink(tenantId: string, input: Parameters<PaymentLinkService
 beforeAll(async () => {
   ctx = await createTestContext();
   intents = new PaymentIntentService(ctx.app);
-  const checkout = new CheckoutSessionService(ctx.app, { checkoutBaseUrl: 'https://pay.test/' });
+  checkout = new CheckoutSessionService(ctx.app, { checkoutBaseUrl: 'https://pay.test/' });
   service = new PaymentLinkService(ctx.app, {
     checkoutBaseUrl: 'https://pay.test/',
     intents,
@@ -113,6 +114,33 @@ describe('createSessionFromLink (plano público)', () => {
       [s1.checkoutSessionId]
     );
     expect(row.rows[0]).toMatchObject({ amount: '42000', currency: 'COP', tenant_id: org });
+  });
+
+  it('desactivado mientras se abre: no encontrado, como cualquier enlace desactivado', async () => {
+    const link = await createLink(org, { merchantId, amount: 9_000n, currency: 'COP' });
+    const other = await ctx.admin.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query(
+        `UPDATE payment_links SET status = 'disabled', disabled_at = now() WHERE id = $1`,
+        [link.id]
+      );
+      const opening = service.createSessionFromLink(link.id).catch((e: unknown) => e);
+      await new Promise((r) => setTimeout(r, 300));
+      await other.query('COMMIT');
+      expect(await opening).toBeInstanceOf(PaymentLinkNotFoundError);
+    } finally {
+      other.release();
+    }
+  });
+
+  it('un checkout abierto de un enlace desactivado lo dice en su vista', async () => {
+    const link = await createLink(org, { merchantId, amount: 9_000n, currency: 'COP' });
+    const s = await service.createSessionFromLink(link.id);
+    const view = () => checkout.getByClientSecret(s.checkoutSessionId, s.clientSecret);
+    expect((await view()).linkInactive).toBe(false);
+    await service.disable(org, link.id);
+    expect((await view()).linkInactive).toBe(true);
   });
 
   it('a missing link resolves to not found (anti-enumeration)', async () => {

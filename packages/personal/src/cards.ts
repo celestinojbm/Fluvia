@@ -547,7 +547,10 @@ export class CardService {
       );
       const row = s.rows[0];
       if (!row) throw new ResourceNotFoundError('Shipment');
-      if (row.status === status) return this.loadCard(c, tenantId, cardId);
+      // Repetido, o un paso que ya se dio: no retrocede ni falla.
+      if (row.status === status || row.history.some((x) => x.status === status)) {
+        return this.loadCard(c, tenantId, cardId);
+      }
       const valid =
         status === 'returned'
           ? row.status === 'shipped'

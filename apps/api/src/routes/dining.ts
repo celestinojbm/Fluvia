@@ -278,6 +278,8 @@ export function publicBill(b: BillDto) {
     allocated: n(b.allocated),
     remainder: n(b.remainder),
     charged: n(b.charged),
+    refunded: n(b.refunded),
+    closable_refunded: b.closableRefunded,
     lines: b.lines.map((l) => ({
       id: l.id,
       name: l.name,
@@ -321,6 +323,7 @@ export function customerBillView(b: BillDto) {
     status: b.status,
     remainder: n(b.remainder),
     charged: n(b.charged),
+    refunded: n(b.refunded),
     parts: b.allocations
       .filter((a) => !a.voided)
       .map((a) => ({
@@ -849,6 +852,17 @@ export function registerDiningRoutes(app: FastifyInstance, o: DiningRoutesOption
     return publicBill(
       await bills.voidAllocation(tenant(req), await access(req), p.id, {
         allocationId: p.allocationId,
+        reason: b.reason,
+        expectedVersion: b.expected_version,
+      })
+    );
+  });
+
+  app.post(`${base}/dining/bills/:id/close-refunded`, member, async (req) => {
+    const { id } = IdParams.parse(req.params);
+    const b = z.object({ reason: Reason, expected_version: Version }).strict().parse(req.body);
+    return publicBill(
+      await bills.closeRefunded(tenant(req), await access(req), id, {
         reason: b.reason,
         expectedVersion: b.expected_version,
       })
