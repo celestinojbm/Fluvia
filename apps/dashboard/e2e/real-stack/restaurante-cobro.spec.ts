@@ -502,8 +502,13 @@ test('independiente: «Cobrar» en el teléfono con habilitación y simulador ex
   await expect(p.getByRole('button', { name: 'Acercar tarjeta' })).toBeDisabled();
   await shot(p, 'cobrar-pendiente-390');
   await p.goto(`${APP}/o/${solo}/negocio`);
-  for (let i = 0; i < 4; i++)
-    await p.getByRole('button', { name: 'Marcar cumplido' }).first().click();
+  // Mismo motivo que arriba: esperar a que cada requisito desaparezca.
+  const pending = p.getByRole('button', { name: 'Marcar cumplido' });
+  await expect(pending).toHaveCount(4);
+  for (let left = 4; left > 0; left--) {
+    await pending.first().click();
+    await expect(pending).toHaveCount(left - 1);
+  }
   await p.getByRole('button', { name: 'Proveedor habilita' }).click();
   await expect(p.locator('#habilitacion').getByText('Habilitada')).toBeVisible();
 

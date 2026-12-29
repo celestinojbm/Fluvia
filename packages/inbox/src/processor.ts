@@ -138,22 +138,29 @@ export class InboxProcessor {
     );
     stats.dead += swept.rowCount ?? 0;
 
+    // UPDATE ... RETURNING no garantiza orden: segun el plan de la union, un lote
+    // podia salir desordenado. Con un "failed" tardio por
+    // delante del "succeeded", el cobro aprobado se ignoraba y quedaba sin asiento.
     const claimed = await this.inboxPool.query<ClaimedRow>(
       `WITH eligible AS (
-         SELECT id FROM provider_events
+         SELECT id, next_attempt_at AS due FROM provider_events
          WHERE status = 'pending' AND attempts < $1 AND next_attempt_at <= now()
          ORDER BY next_attempt_at, id
          LIMIT $2
          FOR UPDATE SKIP LOCKED
+       ), claimed AS (
+         UPDATE provider_events p
+         SET attempts = p.attempts + 1,
+             next_attempt_at = now() + make_interval(secs => $3::float8 / 1000),
+             locked_by = $4
+         FROM eligible e
+         WHERE p.id = e.id
+         RETURNING p.id, e.due, p.provider, p.provider_event_id, p.event_type,
+                   p.raw_body, p.attempts
        )
-       UPDATE provider_events p
-       SET attempts = p.attempts + 1,
-           next_attempt_at = now() + make_interval(secs => $3::float8 / 1000),
-           locked_by = $4
-       FROM eligible e
-       WHERE p.id = e.id
-       RETURNING p.id::text AS id, p.provider, p.provider_event_id, p.event_type,
-                 p.raw_body, p.attempts`,
+       SELECT c.id::text AS id, c.provider, c.provider_event_id, c.event_type,
+              c.raw_body, c.attempts
+       FROM claimed c ORDER BY c.due, c.id`,
       [this.opts.maxAttempts, this.opts.batchSize, this.opts.leaseMs, this.opts.workerId]
     );
     stats.claimed = claimed.rowCount ?? 0;
