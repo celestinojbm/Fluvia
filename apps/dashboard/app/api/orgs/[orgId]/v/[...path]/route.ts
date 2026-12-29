@@ -46,6 +46,7 @@ const ROUTES: Array<{ method: 'GET' | 'POST' | 'PUT'; re: RegExp }> = [
   { method: 'GET', re: new RegExp(`^dining/bills/${U}$`) },
   { method: 'POST', re: new RegExp(`^dining/bills/${U}/allocations(/equal)?$`) },
   { method: 'POST', re: new RegExp(`^dining/bills/${U}/allocations/${U}/void$`) },
+  { method: 'POST', re: new RegExp(`^dining/bills/${U}/close-refunded$`) },
   { method: 'GET', re: /^dining\/(events|stream)$/ },
   { method: 'GET', re: /^kitchen\/(snapshot|history)$/ },
   { method: 'POST', re: new RegExp(`^kitchen/tickets/${U}/action$`) },

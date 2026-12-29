@@ -134,4 +134,56 @@ describe('pedido de sala', () => {
       )
     ).toBe(true);
   });
+
+  const bill = (over: object) =>
+    ({
+      id: 'bill-1',
+      status: 'open',
+      currency: 'USD',
+      total: 1000,
+      charged: 700,
+      refunded: 300,
+      remainder: 300,
+      allocated: 700,
+      closable_refunded: true,
+      version: 4,
+      lines: [],
+      anomalies: [],
+      allocations: [],
+      ...over,
+    }) as unknown as Bill;
+  const show = (o: DiningOrder, b: Bill | null) =>
+    render(<OrderWorkspace orgId={ORG} initialOrder={o} initialBill={b} menu={[]} tables={[]} />);
+
+  it('con la cuenta ya pedida y nada vigente, el pedido también se puede cancelar', () => {
+    vi.stubGlobal('EventSource', NoStream);
+    show(order({ status: 'bill_requested', lines: [line(true)], total: 0 }), null);
+    expect(screen.getByRole('button', { name: 'Cancelar pedido vacío…' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Abrir cuenta' })).toBeNull();
+  });
+
+  it('una devolución de cortesía permite cerrar la cuenta con su motivo', async () => {
+    vi.stubGlobal('EventSource', NoStream);
+    const calls: Array<[string, unknown]> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        if (init?.body) calls.push([url, JSON.parse(String(init.body))]);
+        return Promise.resolve(
+          json(200, bill({ status: 'paid', remainder: 0, closable_refunded: false }))
+        );
+      })
+    );
+    show(order({ status: 'bill_requested' }), bill({}));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Cerrar sin volver a cobrar lo devuelto…' })
+    );
+    await userEvent.type(screen.getByLabelText(/Motivo/), 'cortesía');
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar cuenta' }));
+    expect(await screen.findByText('Pagada (verificada)')).toBeInTheDocument();
+    expect(calls[0]![0]).toMatch(/dining\/bills\/bill-1\/close-refunded$/);
+    expect(calls[0]![1]).toEqual({ expected_version: 4, reason: 'cortesía' });
+    expect(screen.queryByText(/Falta asignar/)).toBeNull();
+    expect(screen.getByText(/Devuelto/)).toHaveTextContent('3,00');
+  });
 });

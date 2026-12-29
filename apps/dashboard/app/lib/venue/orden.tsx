@@ -385,7 +385,17 @@ export function OrderWorkspace({
         </section>
       </div>
 
-      {order.status === 'bill_requested' || order.status === 'closed' ? (
+      {order.status === 'bill_requested' && empty && !bill ? (
+        <section className="vn-card" aria-labelledby="empty-title">
+          <h2 id="empty-title">Sin nada que cobrar</h2>
+          <p>Todo lo de este pedido se anuló. Cancélalo para liberar la mesa.</p>
+          <VoidButton
+            label="Cancelar pedido vacío…"
+            confirmLabel="Cancelar pedido"
+            onVoid={(reason) => void orderAction('cancel', { reason })}
+          />
+        </section>
+      ) : order.status === 'bill_requested' || order.status === 'closed' ? (
         <BillPanel orgId={orgId} order={order} bill={bill} setBill={setBill} onChange={reload} />
       ) : null}
 
@@ -675,16 +685,28 @@ function BillPanel({
         </span>
       </h2>
       <p className="vn-help">
-        Asignado {money(bill.allocated, bill.currency)} · Falta asignar{' '}
-        {money(bill.remainder, bill.currency)} · Cobrado y confirmado{' '}
-        {money(bill.charged, bill.currency)}. «Listo» en cocina no significa pagado: la cuenta se
-        cierra sola cuando el servidor confirma los cobros.
+        {bill.status === 'open'
+          ? `Asignado ${money(bill.allocated, bill.currency)} · Falta asignar ${money(bill.remainder, bill.currency)} · `
+          : ''}
+        Cobrado y confirmado {money(bill.charged, bill.currency)}
+        {bill.refunded > 0 ? ` · Devuelto ${money(bill.refunded, bill.currency)}` : ''}.
+        {bill.status === 'open'
+          ? ' «Listo» en cocina no significa pagado: la cuenta se cierra sola cuando el servidor confirma los cobros.'
+          : ''}
       </p>
       {bill.anomalies.length ? (
         <p className="vn-error" role="alert">
           Hay un cobro confirmado sobre una parte anulada: revísalo en Pagos y devuélvelo si
           corresponde.
         </p>
+      ) : null}
+
+      {bill.closable_refunded ? (
+        <VoidButton
+          label="Cerrar sin volver a cobrar lo devuelto…"
+          confirmLabel="Cerrar cuenta"
+          onVoid={(reason) => void call('close-refunded', { reason })}
+        />
       ) : null}
 
       {bill.status === 'open' && bill.remainder > 0 ? (

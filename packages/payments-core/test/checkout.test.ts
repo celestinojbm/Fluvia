@@ -342,6 +342,34 @@ describe('TTL vencido con el cobro en curso o ya hecho', () => {
   });
 
   it.each(['service', 'sweep'] as const)(
+    'no vence si el cobro ARRANCA mientras se consulta (%s)',
+    async (path) => {
+      const intentId = await newIntent();
+      await intents.transition(org, intentId, 'requires_payment_method');
+      await intents.transition(org, intentId, 'requires_confirmation');
+      const s = await seedExpired(intentId);
+      // Como la confirmación: bloquea la sesión, arranca el cobro y confirma sin
+      // tocar la fila de la sesión.
+      const confirm = await ctx.admin.connect();
+      try {
+        await confirm.query('BEGIN');
+        await confirm.query(`SELECT 1 FROM checkout_sessions WHERE id = $1 FOR UPDATE`, [s.id]);
+        const reading = path === 'sweep' ? sweep() : service.getByClientSecret(s.id, s.secret);
+        await new Promise((r) => setTimeout(r, 300));
+        await confirm.query(`UPDATE payment_intents SET status = 'processing' WHERE id = $1`, [
+          intentId,
+        ]);
+        await confirm.query('COMMIT');
+        await reading;
+      } finally {
+        confirm.release();
+      }
+      expect(await statusOf(s.id)).toBe('open');
+      expect(await checkoutTopics(s.id)).toEqual([]);
+    }
+  );
+
+  it.each(['service', 'sweep'] as const)(
     'cobrado y ya devuelto cuenta como completado, no como vencido (%s)',
     async (path) => {
       const intentId = await newIntent();

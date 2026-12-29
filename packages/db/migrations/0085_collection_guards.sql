@@ -16,6 +16,14 @@
 --     consulta verificable al proveedor y en la salud del plano.
 -- ============================================================================
 
+-- El índice va PRIMERO: espera a quien escribe en payment_attempts sin tener aún
+-- ningún lock de esta migración (registrar un cobro toca attempts y luego
+-- intents; al revés, trigger e índice podrían bloquearse con él). Aplicar en
+-- ventana de mantenimiento: bloquea escrituras de attempts mientras se crea.
+CREATE INDEX payment_attempts_submitted_idx
+  ON payment_attempts (updated_at)
+  WHERE status = 'submitted';
+
 -- ----------------------------------------------------------------------------
 -- 1. Ningún cobro arranca sobre un link deshabilitado
 -- ----------------------------------------------------------------------------
@@ -113,14 +121,22 @@ BEGIN
   expired AS (
     UPDATE checkout_sessions cs
     SET status = 'expired', updated_at = now()
-    FROM payment_intents i
-    WHERE cs.payment_intent_id = i.id
-      AND cs.status = 'open'
-      AND cs.expires_at <= now()
-      -- Cobrado (aunque luego se devolviera) lo toma la rama `completed`; en
-      -- curso no vence: el comercio soltaría un pedido que puede estar pagado.
-      AND i.status NOT IN ('succeeded', 'partially_refunded', 'refunded',
-                           'processing', 'requires_action', 'authorized', 'partially_captured')
+    FROM (
+      SELECT s.id
+      FROM checkout_sessions s
+      JOIN payment_intents i ON i.id = s.payment_intent_id
+      WHERE s.status = 'open'
+        AND s.expires_at <= now()
+        -- Cobrado (aunque luego se devolviera) lo toma la rama `completed`; en
+        -- curso no vence: el comercio soltaría un pedido que puede estar pagado.
+        AND i.status NOT IN ('succeeded', 'partially_refunded', 'refunded',
+                             'processing', 'requires_action', 'authorized', 'partially_captured')
+      -- El intent también se bloquea: el estado que decide es el vigente, no el
+      -- de antes de esperar. Lo ocupado (alguien confirmando) queda para luego.
+      FOR UPDATE OF s SKIP LOCKED
+      FOR SHARE OF i SKIP LOCKED
+    ) due
+    WHERE cs.id = due.id
     RETURNING cs.id, cs.tenant_id, cs.payment_intent_id
   ),
   emitted AS (
@@ -170,10 +186,6 @@ $$;
 -- ----------------------------------------------------------------------------
 -- 4. Asíncronos sin respuesta
 -- ----------------------------------------------------------------------------
-CREATE INDEX payment_attempts_submitted_idx
-  ON payment_attempts (updated_at)
-  WHERE status = 'submitted';
-
 CREATE OR REPLACE FUNCTION sweep_payment_attempts()
 RETURNS TABLE (metric TEXT, value BIGINT)
 LANGUAGE plpgsql

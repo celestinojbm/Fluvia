@@ -30,6 +30,7 @@ interface Messages {
   paymentFailed: string;
   paymentPending: string;
   saleClosed: string;
+  linkInactive: string;
   saleCancelled: string;
   payTo: string;
   securedBy: string;
@@ -64,6 +65,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     paymentPending: 'Tu pago se está procesando. Esta página se actualiza sola.',
     saleClosed:
       'Esta compra ya tiene otro pago aprobado o en curso. No pagues aquí: si tienes dudas, consulta con el comercio.',
+    linkInactive:
+      'El comercio retiró este cobro: ya no se puede pagar aquí. No se te cobró nada. Pídele un enlace nuevo.',
     saleCancelled: 'El comercio anuló esta compra: ya no se puede pagar. No se te cobró nada.',
     payTo: 'Pagas a',
     securedBy: 'Pago procesado con Fluvia',
@@ -97,6 +100,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     paymentPending: 'Your payment is processing. This page updates by itself.',
     saleClosed:
       'This purchase already has another approved or in-progress payment. Do not pay here: if in doubt, ask the merchant.',
+    linkInactive:
+      'The merchant withdrew this payment: it can no longer be paid here. You were not charged. Ask for a new link.',
     saleCancelled:
       'The merchant cancelled this purchase: it can no longer be paid. You were not charged.',
     payTo: 'Paying',

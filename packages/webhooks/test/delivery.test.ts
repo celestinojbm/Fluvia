@@ -44,6 +44,7 @@ interface Received {
 }
 const received: Received[] = [];
 let respondWith = 200;
+let onRequest: (() => Promise<void>) | undefined;
 
 beforeAll(async () => {
   ctx = await createTestContext();
@@ -71,7 +72,7 @@ beforeAll(async () => {
     });
     req.on('end', () => {
       received.push({ url: req.url ?? '', headers: req.headers, body });
-      res.writeHead(respondWith).end();
+      void (onRequest?.() ?? Promise.resolve()).then(() => res.writeHead(respondWith).end());
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -326,6 +327,34 @@ describe('entrega (rol webhook)', () => {
     expect(row.rows[0]!.last_error).toMatch(/lease/);
     // Sin reenviar: el resultado del último intento es desconocido.
     expect(received.slice(hits).filter((r) => r.url === '/crash')).toHaveLength(0);
+  });
+
+  it('otro worker lo dio por muerto mientras se entregaba: queda entregado', async () => {
+    const endpoint = await service.create(
+      org,
+      { url: `${baseUrl}/slow`, events: ['payment_intent.failed'] },
+      UNAUDITED
+    );
+    await fanout(org, 'payment_intent.failed');
+    await ctx.admin.query(
+      `UPDATE webhook_events SET attempts = 6, next_attempt_at = now() WHERE endpoint_id = $1`,
+      [endpoint.id]
+    );
+    onRequest = async () => {
+      await ctx.admin.query(`UPDATE webhook_events SET status = 'dead' WHERE endpoint_id = $1`, [
+        endpoint.id,
+      ]);
+    };
+    try {
+      await deliverer.runOnce();
+    } finally {
+      onRequest = undefined;
+    }
+    const row = await ctx.admin.query<{ status: string }>(
+      `SELECT status FROM webhook_events WHERE endpoint_id = $1`,
+      [endpoint.id]
+    );
+    expect(row.rows[0]!.status).toBe('delivered');
   });
 
   it('a disabled endpoint kills its pending queue WITHOUT network attempts', async () => {
