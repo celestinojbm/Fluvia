@@ -288,6 +288,8 @@ const reconciliationWatchdog = new ReconciliationWatchdog(workerPool, logger, {
     if (r.matched > 0) reconciliationEntriesTotal.inc({ status: 'matched' }, r.matched);
     if (r.amountMismatch > 0)
       reconciliationEntriesTotal.inc({ status: 'amount_mismatch' }, r.amountMismatch);
+    if (r.currencyMismatch > 0)
+      reconciliationEntriesTotal.inc({ status: 'currency_mismatch' }, r.currencyMismatch);
     if (r.missingInLedger > 0)
       reconciliationEntriesTotal.inc({ status: 'missing_in_ledger' }, r.missingInLedger);
     if (r.missingAtProvider > 0)

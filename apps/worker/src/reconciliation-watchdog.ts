@@ -17,13 +17,14 @@ export interface ReconciliationSweepResult {
   reportsReconciled: number;
   matched: number;
   amountMismatch: number;
+  currencyMismatch: number;
   missingInLedger: number;
   missingAtProvider: number;
 }
 
 /** Total de entries que NO cuadran: la señal de alerta. */
 export function discrepancyCount(r: ReconciliationSweepResult): number {
-  return r.amountMismatch + r.missingInLedger + r.missingAtProvider;
+  return r.amountMismatch + r.currencyMismatch + r.missingInLedger + r.missingAtProvider;
 }
 
 export interface ReconciliationWatchdogOptions {
@@ -52,6 +53,7 @@ export class ReconciliationWatchdog {
       reportsReconciled: byMetric.reports_reconciled ?? 0,
       matched: byMetric.matched ?? 0,
       amountMismatch: byMetric.amount_mismatch ?? 0,
+      currencyMismatch: byMetric.currency_mismatch ?? 0,
       missingInLedger: byMetric.missing_in_ledger ?? 0,
       missingAtProvider: byMetric.missing_at_provider ?? 0,
     };
@@ -66,6 +68,7 @@ export class ReconciliationWatchdog {
         {
           discrepancies,
           amountMismatch: result.amountMismatch,
+          currencyMismatch: result.currencyMismatch,
           missingInLedger: result.missingInLedger,
           missingAtProvider: result.missingAtProvider,
         },

@@ -215,6 +215,11 @@ export function CaseDetail({
   const canWork = canManage && kase.status !== 'resolved';
   // El monto de la discrepancia (provider vs ledger) siembra la propuesta.
   const suggested = kase.provider_amount ?? kase.ledger_amount ?? null;
+  // ...y su moneda: la del MISMO lado que el monto sugerido, nunca la del otro.
+  const suggestedCurrency =
+    (kase.provider_amount !== null ? kase.provider_currency : kase.ledger_currency) ?? undefined;
+  const money = (v: number | null, currency?: string | null) =>
+    v !== null && currency ? formatAmount(v, currency, locale) : formatMinor(v, locale);
 
   return (
     <main className="dash" aria-labelledby="case-title">
@@ -243,9 +248,9 @@ export function CaseDetail({
           <dt>{t.fldProviderRef}</dt>
           <dd>{kase.provider_ref ? <code>{kase.provider_ref}</code> : '—'}</dd>
           <dt>{t.colLedger}</dt>
-          <dd>{formatMinor(kase.ledger_amount, locale)}</dd>
+          <dd>{money(kase.ledger_amount, kase.ledger_currency)}</dd>
           <dt>{t.colProviderAmount}</dt>
-          <dd>{formatMinor(kase.provider_amount, locale)}</dd>
+          <dd>{money(kase.provider_amount, kase.provider_currency)}</dd>
           {kase.resolution && (
             <>
               <dt>{t.fldResolution}</dt>
@@ -268,7 +273,13 @@ export function CaseDetail({
           (live ? (
             <p className="hint">{t.liveAdjustmentNote}</p>
           ) : (
-            <ProposeForm orgId={orgId} caseId={kase.id} locale={locale} defaultAmount={suggested} />
+            <ProposeForm
+              orgId={orgId}
+              caseId={kase.id}
+              locale={locale}
+              defaultAmount={suggested}
+              defaultCurrency={suggestedCurrency}
+            />
           ))}
       </section>
 

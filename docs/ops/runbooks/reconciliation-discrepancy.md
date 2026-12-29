@@ -1,6 +1,6 @@
 # Runbook · Discrepancia de conciliación
 
-**Alerta**: `fluvia_reconciliation_discrepancies_last > 0` o `increase(fluvia_reconciliation_entries_total{status=~"amount_mismatch|missing_in_ledger|missing_at_provider"}[1h]) > 0` · **Sev**: ALTA (SEV-2; `missing_in_ledger` = **SEV-1**: el proveedor liquidó dinero que Fluvia no ve).
+**Alerta**: `fluvia_reconciliation_discrepancies_last > 0` o `increase(fluvia_reconciliation_entries_total{status=~"amount_mismatch|currency_mismatch|missing_in_ledger|missing_at_provider"}[1h]) > 0` · **Sev**: ALTA (SEV-2; `missing_in_ledger` = **SEV-1**: el proveedor liquidó dinero que Fluvia no ve).
 
 **Qué significa**: el motor de conciliación (F4-01a) o el barrido continuo (F4-02) casó las líneas del reporte de liquidación del proveedor contra los intentos `succeeded` del tenant y encontró al menos una referencia que **no cuadra**. Cada discrepancia ya se materializó como un `operational_case` (F4-03a).
 
@@ -11,12 +11,13 @@
 | Clase | Significado | Severidad del caso |
 | --- | --- | --- |
 | `amount_mismatch` | La referencia existe en ambos lados pero el monto difiere | high |
+| `currency_mismatch` | La referencia existe en ambos lados pero en **monedas distintas**; los montos no son comparables | **critical** |
 | `missing_in_ledger` | El proveedor la liquidó; Fluvia no tiene el intent `succeeded` | **critical** |
 | `missing_at_provider` | Fluvia tiene el intent; el proveedor no la reportó | high |
 
 ## Diagnóstico
 
-1. **Panel → «Conciliación»** (`/o/:orgId/reconciliation`): abre el reporte más reciente. El resumen muestra el conteo por clase (`matched` / `amount_mismatch` / `missing_in_ledger` / `missing_at_provider`).
+1. **Panel → «Conciliación»** (`/o/:orgId/reconciliation`): abre el reporte más reciente. El resumen muestra el conteo por clase (`matched` / `amount_mismatch` / `currency_mismatch` / `missing_in_ledger` / `missing_at_provider`).
 2. Abre el detalle del reporte (`/o/:orgId/reconciliation/:reportId`): la tabla de discrepancias lista cada `provider_ref` con el **monto ledger** vs **monto proveedor** y el estado.
 3. **Panel → «Casos»** (`/o/:orgId/cases`, filtro `open`): cada discrepancia `!= matched` tiene su `operational_case` con la evidencia (reporte, `provider_ref`, montos, clase). Ordena por severidad (`critical` primero).
 4. Correlaciona con el payment intent: para `amount_mismatch`/`missing_at_provider` el caso enlaza el `provider_ref`; búscalo en **Payment intents** del panel o por el plano de integración.
@@ -29,6 +30,7 @@ Primero **reconoce** el caso (Panel → «Casos» → detalle → **Reconocer**)
 Según la causa raíz:
 
 - **Diferencia explicable sin mover dinero** (p. ej. una nota aclaratoria, un desfase de fecha que se resolverá en el próximo reporte): resuelve el caso de forma **documental** (detalle → **Resolver**, con nota). *Resolver NO mueve dinero.*
+- **Moneda distinta** (`currency_mismatch`): confirma con el proveedor en qué moneda liquidó antes de tocar nada. Un ajuste es de UNA sola moneda: no conviertas a mano ni uses un único ajuste para «cuadrar» las dos. Busca también el caso gemelo `missing_at_provider` en el reporte de la moneda del cobro.
 - **Requiere ajuste contable** (`amount_mismatch` real, o `missing_in_ledger` que exige registrar la diferencia): usa el **ajuste con four-eyes**:
   1. En el detalle del caso, **Proponer ajuste**: monto (unidades menores), moneda, dirección (`debit_differences` / `credit_differences`) y motivo. Requiere el permiso `reconciliation:manage` (owner/admin/finance).
   2. Un **segundo usuario distinto** con el mismo permiso **Aprueba** el ajuste. Aprobar el propio ajuste devuelve `409 four_eyes_required` — es intencional (Nivel A: un solo humano no autoriza dinero real sobre umbral).

@@ -36,6 +36,7 @@ export {
   PaymentsCoreError,
   RefundAmountExceedsRemainingError,
   RefundNotFoundError,
+  SettlementAmountOutOfRangeError,
 } from './errors.js';
 export {
   PaymentLinkService,
@@ -43,6 +44,31 @@ export {
   type LinkSessionResult,
   type PaymentLinkDto,
 } from './payment-links.js';
+export {
+  InstallmentPlanInvalidCustomerError,
+  InstallmentPlanInvalidMerchantError,
+  InstallmentPlanInvalidTermsError,
+  InstallmentPlanNotFoundError,
+  InstallmentPlanService,
+  MAX_INSTALLMENT_COUNT,
+  MAX_INSTALLMENT_INTERVAL_DAYS,
+  buildInstallmentSchedule,
+  type CreateInstallmentPlanInput,
+  type InstallmentDto,
+  type InstallmentPlanDto,
+  type InstallmentScheduleInput,
+  type ScheduledInstallment,
+} from './installment-plans.js';
+export {
+  INSTALLMENT_OVERCHARGE_SQLSTATE,
+  InstallmentChargeService,
+  InstallmentNotFoundError,
+  InstallmentOverchargeError,
+  InstallmentRateMismatchError,
+  type ChargeInstallmentInput,
+  type InstallmentChargeDto,
+  type InstallmentStatementDto,
+} from './installment-charges.js';
 export {
   MAX_REDIRECT_URL_LENGTH,
   REDIRECT_URL_RULE_MESSAGE,
@@ -61,6 +87,7 @@ export {
   PaymentIntentService,
   type CreateIntentInput,
   type PaymentIntentDto,
+  type PaymentIntentSettlementDto,
   type TransitionOptions,
   type TxClient,
 } from './service.js';

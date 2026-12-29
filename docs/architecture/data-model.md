@@ -13,6 +13,9 @@ Estado: Activo · Fase: 0 · Detalle DDL en `database-schema.md` cuando cada mó
 **Pagos**
 `payment_intents` (FSM propia), `payment_attempts` (FSM propia, N por intent), `authorizations`, `captures`, `refunds` (FSM propia), `disputes` (modelo presente, programa fuera del MVP), `checkout_sessions`, `payment_links`.
 
+**Cuotas (BNPL)**
+`installment_plans` (contrato: moneda y monto del contrato + moneda de pago, por separado), `installments` (cuota: monto en la moneda del contrato + moneda de pago). Ver `database-schema.md`, sección «Planes de cuotas».
+
 **Proveedores**
 `provider_accounts` (credenciales cifradas por tenant/entorno), `provider_transactions` (espejo normalizado de lo que el proveedor reporta), `provider_events` (inbox: raw + dedup), `raw_provider_payloads_dlq`.
 

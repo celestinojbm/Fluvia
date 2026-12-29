@@ -118,3 +118,20 @@ export class InsufficientDisputeBalanceError extends PaymentsCoreError {
     );
   }
 }
+
+/**
+ * #84: la liquidación en otra moneda no es representable. Redondea a 0 unidades
+ * menores (se cobraría algo y se liquidaría nada; el CHECK de 0073 lo rechazaría
+ * con un error crudo de Postgres) o no cabe en BIGINT. Se valida ANTES del INSERT.
+ */
+export class SettlementAmountOutOfRangeError extends PaymentsCoreError {
+  constructor(
+    readonly settlementAmount: bigint,
+    readonly settlementCurrency: string
+  ) {
+    super(
+      `Settlement amount ${settlementAmount} ${settlementCurrency} is out of range ` +
+        '(must be > 0 and fit in a signed 64-bit integer)'
+    );
+  }
+}

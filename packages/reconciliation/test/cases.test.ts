@@ -32,20 +32,24 @@ const apiKeyCtx: AuditContext = {
 };
 const userCtx: AuditContext = { actorType: 'user', actorId: randomUUID(), authMethod: 'session' };
 
-async function seedSucceededAttempt(providerRef: string, amount: number): Promise<void> {
+async function seedSucceededAttempt(
+  providerRef: string,
+  amount: number,
+  currency = 'COP'
+): Promise<void> {
   const intent = (
     await ctx.admin.query<{ id: string }>(
       `INSERT INTO payment_intents
          (tenant_id, merchant_id, amount, currency, status, capture_method, amount_captured, succeeded_at)
-       VALUES ($1, $2, $3, 'COP', 'succeeded', 'automatic', $3, $4) RETURNING id`,
-      [org, merchant, amount, IN_PERIOD]
+       VALUES ($1, $2, $3, $5, 'succeeded', 'automatic', $3, $4) RETURNING id`,
+      [org, merchant, amount, IN_PERIOD, currency]
     )
   ).rows[0]!.id;
   await ctx.admin.query(
     `INSERT INTO payment_attempts
        (tenant_id, intent_id, attempt_number, provider, provider_ref, status, amount, currency, resolved_at)
-     VALUES ($1, $2, 1, 'mock', $3, 'succeeded', $4, 'COP', $5)`,
-    [org, intent, providerRef, amount, IN_PERIOD]
+     VALUES ($1, $2, 1, 'mock', $3, 'succeeded', $4, $6, $5)`,
+    [org, intent, providerRef, amount, IN_PERIOD, currency]
   );
 }
 
@@ -123,6 +127,41 @@ describe('materialización de casos', () => {
       expect(c.reconciliationEntryId).toBeTruthy();
       expect(c.caseType).toBe('reconciliation_discrepancy');
     }
+  });
+});
+
+describe('moneda de la evidencia (#84)', () => {
+  it('a currency_mismatch opens a CRITICAL case that names both currencies', async () => {
+    const fxRef = `fx-${randomUUID().slice(0, 8)}`;
+    const onlyLedgerRef = `l-${randomUUID().slice(0, 8)}`;
+    const onlyProviderRef = `p-${randomUUID().slice(0, 8)}`;
+    await seedSucceededAttempt(fxRef, 10_000, 'USD');
+    await seedSucceededAttempt(onlyLedgerRef, 20_000, 'VES');
+    const report = await reconciliation.createReport(org, {
+      provider: 'mock',
+      currency: 'VES',
+      periodStart: PERIOD_START,
+      periodEnd: PERIOD_END,
+    });
+    await reconciliation.addLines(org, report.id, [
+      { providerRef: fxRef, amount: 365_000n, settledAt: IN_PERIOD },
+      { providerRef: onlyProviderRef, amount: 15_000n, settledAt: IN_PERIOD },
+    ]);
+    await reconciliation.reconcile(org, report.id);
+
+    const mine = (await cases.list(org, { limit: 200 })).filter((c) => c.reportId === report.id);
+    const byRef = Object.fromEntries(mine.map((c) => [c.providerRef, c]));
+    expect(byRef[fxRef]).toMatchObject({
+      discrepancyStatus: 'currency_mismatch',
+      severity: 'critical',
+      ledgerAmount: '10000',
+      ledgerCurrency: 'USD',
+      providerAmount: '365000',
+      providerCurrency: 'VES',
+    });
+    // Un lado sin monto tampoco lleva moneda.
+    expect(byRef[onlyLedgerRef]).toMatchObject({ ledgerCurrency: 'VES', providerCurrency: null });
+    expect(byRef[onlyProviderRef]).toMatchObject({ ledgerCurrency: null, providerCurrency: 'VES' });
   });
 });
 

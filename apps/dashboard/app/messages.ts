@@ -49,6 +49,7 @@ interface Messages {
   colReport: string;
   reconMatched: string;
   reconAmountMismatch: string;
+  reconCurrencyMismatch: string;
   reconMissingLedger: string;
   reconMissingProvider: string;
   colRef: string;
@@ -391,6 +392,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     colReport: 'Reporte',
     reconMatched: 'Conciliados',
     reconAmountMismatch: 'Monto no coincide',
+    reconCurrencyMismatch: 'Moneda no coincide',
     reconMissingLedger: 'Falta en el ledger',
     reconMissingProvider: 'Falta en el proveedor',
     colRef: 'Referencia',
@@ -744,6 +746,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     colReport: 'Report',
     reconMatched: 'Matched',
     reconAmountMismatch: 'Amount mismatch',
+    reconCurrencyMismatch: 'Currency mismatch',
     reconMissingLedger: 'Missing in ledger',
     reconMissingProvider: 'Missing at provider',
     colRef: 'Reference',
@@ -1061,7 +1064,7 @@ export const MESSAGES: Record<Locale, Messages> = {
 };
 
 /** Formatea un entero en unidades menores con separadores del locale (sin
- * moneda — el snapshot del caso no la lleva). Null → '—'. */
+ * moneda — los casos anteriores a la migración 0080 no la llevan). Null → '—'. */
 export function formatMinor(amountMinor: number | null, locale: Locale): string {
   if (amountMinor === null) return '—';
   try {

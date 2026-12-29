@@ -296,6 +296,7 @@ code {
   background: #fdf3e4;
   color: var(--warn);
 }
+.recon-badge-currency_mismatch,
 .recon-badge-missing_in_ledger,
 .recon-badge-missing_at_provider {
   background: #fbeaea;

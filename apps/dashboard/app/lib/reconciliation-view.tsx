@@ -19,6 +19,7 @@ function SummaryBadges({ summary, locale }: { summary: ReconciliationSummary; lo
   const items: Array<{ key: keyof ReconciliationSummary; label: string; cls: string }> = [
     { key: 'matched', label: t.reconMatched, cls: 'ok' },
     { key: 'amount_mismatch', label: t.reconAmountMismatch, cls: 'warn' },
+    { key: 'currency_mismatch', label: t.reconCurrencyMismatch, cls: 'bad' },
     { key: 'missing_in_ledger', label: t.reconMissingLedger, cls: 'bad' },
     { key: 'missing_at_provider', label: t.reconMissingProvider, cls: 'bad' },
   ];
@@ -116,7 +117,8 @@ export function ReconciliationDetail({
   signOutHref: string;
 }) {
   const t = MESSAGES[locale];
-  const money = (v: number | null) => (v === null ? '—' : formatAmount(v, report.currency, locale));
+  const money = (v: number | null, currency = report.currency) =>
+    v === null ? '—' : formatAmount(v, currency, locale);
   return (
     <main className="dash" aria-labelledby="recon-detail-title">
       <header className="dash-head">
@@ -163,7 +165,7 @@ export function ReconciliationDetail({
                     <td>
                       <span className={`badge recon-badge-${e.status}`}>{e.status}</span>
                     </td>
-                    <td>{money(e.ledger_amount)}</td>
+                    <td>{money(e.ledger_amount, e.ledger_currency ?? undefined)}</td>
                     <td>{money(e.provider_amount)}</td>
                   </tr>
                 ))}

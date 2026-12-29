@@ -19,7 +19,13 @@ const REPORT: SettlementReport = {
   status: 'reconciled',
   created_at: '2026-07-05T10:00:00Z',
   reconciled_at: '2026-07-05T10:05:00Z',
-  summary: { matched: 3, amount_mismatch: 1, missing_in_ledger: 2, missing_at_provider: 0 },
+  summary: {
+    matched: 3,
+    amount_mismatch: 1,
+    currency_mismatch: 4,
+    missing_in_ledger: 2,
+    missing_at_provider: 0,
+  },
 };
 
 const ENTRIES: ReconciliationEntry[] = [
@@ -68,6 +74,30 @@ describe('ReconciliationDetail', () => {
     expect(screen.getByText('missing_in_ledger')).toBeInTheDocument();
     // Monto del proveedor formateado (COP).
     expect(screen.getByText('$ 15.000')).toBeInTheDocument();
+  });
+
+  it('shows each side of a currency_mismatch in its own currency (#84)', () => {
+    render(
+      <ReconciliationDetail
+        report={{ ...REPORT, currency: 'VES' }}
+        entries={[
+          {
+            provider_ref: 'ref_fx',
+            status: 'currency_mismatch',
+            ledger_amount: 10_000,
+            ledger_currency: 'USD',
+            provider_amount: 10_000,
+            payment_intent_id: 'pi_1',
+          },
+        ]}
+        orgId="o1"
+        locale="en"
+        signOutHref="/logout"
+      />
+    );
+    expect(screen.getByText('Currency mismatch').previousSibling?.textContent).toBe('4');
+    expect(screen.getByText('$100.00')).toBeInTheDocument();
+    expect(screen.getByText(/VES\s?100\.00/)).toBeInTheDocument();
   });
 
   it('has no structural accessibility violations (axe)', async () => {
