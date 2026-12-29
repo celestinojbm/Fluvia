@@ -3,6 +3,7 @@ import { proxyCsvExport } from '../../../../../../lib/export-proxy';
 const STATUSES = new Set([
   'matched',
   'amount_mismatch',
+  'currency_mismatch',
   'missing_in_ledger',
   'missing_at_provider',
 ]);

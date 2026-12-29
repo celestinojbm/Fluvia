@@ -90,7 +90,13 @@ const entryColumns = (
   { header: 'provider_ref', value: (r) => r.providerRef },
   { header: 'status', value: (r) => r.status },
   { header: 'currency', value: () => report.currency },
-  { header: 'ledger_amount', value: (r) => majorUnits(r.ledgerAmount, report.currency) },
+  // El cobro puede estar en otra moneda que el reporte (`currency_mismatch`): su
+  // monto va con SU moneda, no con la de la columna `currency`.
+  { header: 'ledger_currency', value: (r) => r.ledgerCurrency ?? report.currency },
+  {
+    header: 'ledger_amount',
+    value: (r) => majorUnits(r.ledgerAmount, r.ledgerCurrency ?? report.currency),
+  },
   { header: 'provider_amount', value: (r) => majorUnits(r.providerAmount, report.currency) },
   { header: 'ledger_amount_minor', value: (r) => r.ledgerAmount },
   { header: 'provider_amount_minor', value: (r) => r.providerAmount },

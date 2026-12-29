@@ -71,6 +71,7 @@ export function EntriesExportForm({
           <option value="">{t.exportAll}</option>
           <option value="matched">{t.reconMatched}</option>
           <option value="amount_mismatch">{t.reconAmountMismatch}</option>
+          <option value="currency_mismatch">{t.reconCurrencyMismatch}</option>
           <option value="missing_in_ledger">{t.reconMissingLedger}</option>
           <option value="missing_at_provider">{t.reconMissingProvider}</option>
         </select>
