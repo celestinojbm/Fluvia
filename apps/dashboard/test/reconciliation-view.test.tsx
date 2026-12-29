@@ -41,19 +41,12 @@ const ENTRIES: ReconciliationEntry[] = [
 describe('ReconciliationList', () => {
   it('lists reports linking to detail, and shows the empty state', () => {
     const { rerender } = render(
-      <ReconciliationList
-        reports={[REPORT]}
-        orgId="o1"
-        locale="es"
-        signOutHref="/logout"
-      />
+      <ReconciliationList reports={[REPORT]} orgId="o1" locale="es" signOutHref="/logout" />
     );
     const link = screen.getByRole('link', { name: /rep_abcd/ });
     expect(link.getAttribute('href')).toBe('/o/o1/reconciliation/rep_abcdef123456');
 
-    rerender(
-      <ReconciliationList reports={[]} orgId="o1" locale="es" signOutHref="/logout" />
-    );
+    rerender(<ReconciliationList reports={[]} orgId="o1" locale="es" signOutHref="/logout" />);
     expect(screen.getByText('Sin reportes de liquidación.')).toBeInTheDocument();
   });
 });
@@ -96,7 +89,10 @@ describe('ReconciliationDetail', () => {
         signOutHref="/logout"
       />
     );
-    expect(screen.getByText('Currency mismatch').previousSibling?.textContent).toBe('4');
+    // El mismo texto está también en el filtro del CSV.
+    expect(
+      screen.getByText('Currency mismatch', { ignore: 'option' }).previousSibling?.textContent
+    ).toBe('4');
     expect(screen.getByText('$100.00')).toBeInTheDocument();
     expect(screen.getByText(/VES\s?100\.00/)).toBeInTheDocument();
   });
