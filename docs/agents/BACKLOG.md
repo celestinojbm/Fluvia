@@ -152,3 +152,12 @@ Borrador; cada ítem requiere autorización individual. Sandbox cerrado.
 | BNPL-08 | **Links de pago y facturas en cuotas** para negocios sin e-commerce | Producto | BNPL-01, BNPL-06 | Reutiliza los payment links existentes (F6.5A-bis); la cuota se elige al pagar el link o la factura |
 | BNPL-09 | **Precios en USD y en Bs a tasa BCV** en el checkout | Pagos/FX | BNPL-05 | Mostrar ambos montos; tasa BCV con fecha y fuente; reglas de redondeo; en sandbox, tasa simulada |
 | BNPL-10 | **Verticales del piloto en Venezuela: colegios y agencias de viaje** | Go-to-market | BNPL-01..04, BNPL-07 | Matrículas/mensualidades escolares y paquetes de viaje en cuotas; sin contacto con comercios hasta autorización |
+## Venezuela → Colombia (ver docs/product/ROADMAP-VE-CO.md)
+- #82 [P0] Análisis legal VE (bloqueante) — enlaza BNPL-07 (PR #81)
+- #83 [P0] Tasa BCV diaria — enlaza BNPL-09 (PR #81)
+- #84 [P0] Multimoneda en modelo de datos
+- #85 [P1] Pago Móvil y transferencias
+- #86 [P1] KYC VE
+- #87 [P1] i18n es-VE/es-CO
+- #88 [P2] Colombia/COP
+- Bloqueos Legal (dependen de BNPL-07, ver docs/legal/RIESGOS-VE.md): #90 SDN, #91 kill switch, #92 bloqueo comercios Gobierno, #93 moneda contrato≠pago, #94 tasa BCV por cuota, #95 mora apagada/sin cobros al cliente
