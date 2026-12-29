@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { MESSAGES, type Locale } from '../messages';
+import { CSRF_HEADER, CSRF_HEADER_VALUE } from './csrf-header';
 
 /**
  * Acción de operación sobre una disputa VIVA (F4-08e): RESPONDER con evidencia
@@ -18,7 +19,10 @@ import { MESSAGES, type Locale } from '../messages';
 
 async function postEvidence(url: string): Promise<boolean> {
   try {
-    const res = await fetch(url, { method: 'POST' });
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { [CSRF_HEADER]: CSRF_HEADER_VALUE },
+    });
     return res.ok;
   } catch {
     return false;

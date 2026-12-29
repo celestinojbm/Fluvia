@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { MESSAGES, type Locale } from '../messages';
 import type { AdjustmentDirection } from './api';
+import { CSRF_HEADER, CSRF_HEADER_VALUE } from './csrf-header';
 
 /**
  * Acciones de operación sobre un caso y sus ajustes (F4-03c-ii). Cada una POSTea
@@ -23,9 +24,11 @@ async function postAction(url: string, body?: unknown): Promise<PostResult> {
   try {
     const res = await fetch(url, {
       method: 'POST',
-      ...(body !== undefined
-        ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
-        : {}),
+      headers: {
+        [CSRF_HEADER]: CSRF_HEADER_VALUE,
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     let code: string | undefined;
     try {
