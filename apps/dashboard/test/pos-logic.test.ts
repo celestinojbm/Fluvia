@@ -10,11 +10,11 @@ import { displayExponent, formatAmount } from '../app/messages';
  */
 
 describe('parseMajorAmount', () => {
-  it('convierte unidades mayores a menores con el exponente de VISUALIZACIÓN', () => {
+  it('convierte unidades mayores a menores con el exponente del motor', () => {
     expect(parseMajorAmount('12.50', 'USD')).toEqual({ ok: true, minor: 1250 });
     expect(parseMajorAmount('12,5', 'EUR')).toEqual({ ok: true, minor: 1250 });
     expect(parseMajorAmount(' 7 ', 'USD')).toEqual({ ok: true, minor: 700 });
-    expect(parseMajorAmount('12500', 'COP')).toEqual({ ok: true, minor: 12500 });
+    expect(parseMajorAmount('12500', 'COP')).toEqual({ ok: true, minor: 1_250_000 });
     expect(parseMajorAmount('0.01', 'USD')).toEqual({ ok: true, minor: 1 });
   });
 
@@ -35,7 +35,7 @@ describe('parseMajorAmount', () => {
     expect(parseMajorAmount('-5', 'USD')).toEqual({ ok: false, error: 'format' });
     expect(parseMajorAmount('1.234.567', 'USD')).toEqual({ ok: false, error: 'format' });
     expect(parseMajorAmount('1e3', 'USD')).toEqual({ ok: false, error: 'format' });
-    expect(parseMajorAmount('12.5', 'COP')).toEqual({ ok: false, error: 'decimals' });
+    expect(parseMajorAmount('12.5', 'CLP')).toEqual({ ok: false, error: 'decimals' });
     expect(parseMajorAmount('1.005', 'USD')).toEqual({ ok: false, error: 'decimals' });
     expect(parseMajorAmount('0', 'USD')).toEqual({ ok: false, error: 'zero' });
     expect(parseMajorAmount('0.00', 'USD')).toEqual({ ok: false, error: 'zero' });
@@ -46,11 +46,9 @@ describe('parseMajorAmount', () => {
     expect([...POS_CURRENCIES].sort()).toEqual([...CURRENCY_CODES].sort());
   });
 
-  it('fija la discrepancia conocida de COP (UI 0 vs dominio 2) — decisión pendiente', () => {
-    // Si alguien alinea la UI con @fluvia/money, este test debe cambiar a la
-    // vez que formatAmount y el POS (una sola regla). Ver docs/product.
-    expect(displayExponent('COP')).toBe(0);
-    expect(displayExponent('USD')).toBe(2);
+  it('COP se teclea en pesos y se guarda en centavos (PEND-008 resuelta)', () => {
+    expect(displayExponent('COP')).toBe(2);
+    expect(displayExponent('CLP')).toBe(0);
   });
 });
 

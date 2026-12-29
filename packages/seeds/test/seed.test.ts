@@ -139,6 +139,6 @@ describe('catálogo de demo en bolívares', () => {
       `SELECT currency, price::text FROM catalog_products WHERE tenant_id = $1 AND sku = 'ABA-001'`,
       [DEMO.organizationId]
     );
-    expect(cop.rows[0]).toEqual({ currency: 'COP', price: '4800' });
+    expect(cop.rows[0]).toEqual({ currency: 'COP', price: '480000' });
   });
 });

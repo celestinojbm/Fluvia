@@ -15,12 +15,12 @@ describe('money-format — presentación exacta', () => {
 
   it('código ISO solo cuando el símbolo es ambiguo', () => {
     expect(nbsp(formatAmount(123456, 'VES', 'es', { code: true }))).toBe('Bs 1.234,56');
-    expect(nbsp(formatAmount(12000, 'COP', 'es', { code: true }))).toBe('$ 12.000 COP');
+    expect(nbsp(formatAmount(1_200_000, 'COP', 'es', { code: true }))).toBe('$ 12.000,00 COP');
     expect(nbsp(formatAmount(1250, 'USD', 'es', { code: true }))).toBe('US$ 12,50');
   });
 
-  it('las monedas existentes no cambian (COP sigue con exponente de presentación 0)', () => {
-    expect(nbsp(formatAmount(4800, 'COP', 'es'))).toBe('$ 4.800');
+  it('COP va en centavos, como el motor; CLP sin decimales', () => {
+    expect(nbsp(formatAmount(480_000, 'COP', 'es'))).toBe('$ 4.800,00');
     expect(nbsp(formatAmount(1250, 'USD', 'es'))).toBe('US$ 12,50');
     expect(nbsp(formatAmount(1250, 'USD', 'en'))).toBe('$12.50');
     expect(nbsp(formatAmount(1500, 'CLP', 'es'))).toBe('CLP 1.500');

@@ -83,15 +83,12 @@ describe('proxy de descarga', () => {
     // Fuera de lo que el API puede representar: no es «demasiadas filas».
     '?from=0000-01-01',
     '?to=9999-12-31',
-  ])(
-    'rejects %s without calling the API',
-    async (query) => {
-      const res = await intents(query);
-      expect(res.status).toBe(400);
-      expect(await res.text()).toMatch(/filtro no es válido/);
-      expect(fetchMock).not.toHaveBeenCalled();
-    }
-  );
+  ])('rejects %s without calling the API', async (query) => {
+    const res = await intents(query);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toMatch(/filtro no es válido/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 
   it('entries: encodes the report id and only passes known statuses', async () => {
     await entries('?status=matched');

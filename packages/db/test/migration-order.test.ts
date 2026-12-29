@@ -58,6 +58,16 @@ const REVIEWED_REDEFINITIONS: Record<string, string[]> = {
     '0074_merchant_protected_columns_by_privilege.sql',
     '0075_merchant_tax_id_protected_by_privilege.sql',
   ],
+  // 0047 añade a la venta de cobro único (#58) la regla de no liberarla sin un
+  // hecho verificado; es la rebanada siguiente de la misma pila.
+  'function fluvia_payment_intent_link_derive': [
+    '0046_pos_sale_single_charge.sql',
+    '0047_pos_sale_release_guard.sql',
+  ],
+  'function fluvia_payment_link_policy_immutable': [
+    '0046_pos_sale_single_charge.sql',
+    '0047_pos_sale_release_guard.sql',
+  ],
   // 0080 separa los cobros en otra moneda; 0082 compara con la liquidación
   // pactada. 0082 se escribió sobre 0080 y las dos llegaron juntas a `main` (#144).
   'function sweep_settlement_reports': [

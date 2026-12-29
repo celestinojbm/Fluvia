@@ -48,7 +48,10 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const ctx = (route: string) => ({
   params: Promise.resolve(
     Object.fromEntries(
-      [...route.matchAll(/\[(\.\.\.)?(\w+)\]/g)].map(([, rest, name]) => [name!, rest ? [ID] : ID])
+      [...route.matchAll(/\[(\.\.\.)?(\w+)\]/g)].map(([, rest, name]) => [
+        name!,
+        rest ? [ID] : name === 'seq' ? '1' : ID,
+      ])
     )
   ),
 });

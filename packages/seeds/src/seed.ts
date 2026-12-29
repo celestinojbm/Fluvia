@@ -84,59 +84,59 @@ interface DemoProductSpec {
 }
 
 /**
- * Catálogo sintético (SKU estable = id estable). Los COP de siempre (sin
- * cambios de precio ni moneda) + un surtido de bodega en bolívares (VES,
+ * Catálogo sintético (SKU estable = id estable). Los COP van en
+ * centavos (480.000 = $ 4.800,00), como el motor + un surtido de bodega en bolívares (VES,
  * céntimos) con fotos CC0, una familia con variantes y existencias, para
  * ver reservas, agotados y existencias bajas. Precios SINTÉTICOS: no son
  * referencia de mercado ni resultado de una conversión.
  */
 export const DEMO_PRODUCTS: DemoProductSpec[] = [
-  { sku: 'ABA-001', name: 'Arroz 1 kg', category: 'Abarrotes', price: 4_800 },
-  { sku: 'ABA-002', name: 'Harina de maíz 1 kg', category: 'Abarrotes', price: 3_900 },
+  { sku: 'ABA-001', name: 'Arroz 1 kg', category: 'Abarrotes', price: 480_000 },
+  { sku: 'ABA-002', name: 'Harina de maíz 1 kg', category: 'Abarrotes', price: 390_000 },
   {
     sku: 'ABA-003',
     name: 'Café molido 500 g',
     category: 'Abarrotes',
-    price: 18_500,
+    price: 1_850_000,
     image: 'catalog/cafe-grano.jpg',
   },
-  { sku: 'ABA-004', name: 'Aceite vegetal 1 L', category: 'Abarrotes', price: 12_900 },
+  { sku: 'ABA-004', name: 'Aceite vegetal 1 L', category: 'Abarrotes', price: 1_290_000 },
   {
     sku: 'BEB-001',
     name: 'Agua mineral 600 ml',
     category: 'Bebidas',
-    price: 2_200,
+    price: 220_000,
     image: 'catalog/agua.jpg',
   },
   {
     sku: 'BEB-002',
     name: 'Jugo de naranja 1 L',
     category: 'Bebidas',
-    price: 7_400,
+    price: 740_000,
     image: 'catalog/jugo-naranja.jpg',
   },
   {
     sku: 'BEB-003',
     name: 'Refresco 2 L',
     category: 'Bebidas',
-    price: 6_900,
+    price: 690_000,
     available: false,
     image: 'catalog/refresco.jpg',
   },
-  { sku: 'HOG-001', name: 'Detergente 1 kg', category: 'Hogar y limpieza', price: 15_300 },
-  { sku: 'HOG-002', name: 'Jabón de manos', category: 'Hogar y limpieza', price: 5_600 },
+  { sku: 'HOG-001', name: 'Detergente 1 kg', category: 'Hogar y limpieza', price: 1_530_000 },
+  { sku: 'HOG-002', name: 'Jabón de manos', category: 'Hogar y limpieza', price: 560_000 },
   {
     sku: 'PAP-001',
     name: 'Cuaderno 100 hojas',
     category: 'Papelería',
-    price: 6_200,
+    price: 620_000,
     image: 'catalog/cuaderno.jpg',
   },
   {
     sku: 'PAP-002',
     name: 'Bolígrafos x3',
     category: 'Papelería',
-    price: 4_100,
+    price: 410_000,
     image: 'catalog/boligrafos.jpg',
   },
   // ── Bodega en bolívares (VES, céntimos) ──
@@ -314,8 +314,7 @@ export async function seedDemo(env: string, pools: SeedPools): Promise<SeedRepor
   );
 
   // --- Catálogo de DEMO (comercio minorista genérico, datos sintéticos) -----
-  // Precios en unidades menores con la regla de VISUALIZACIÓN vigente para COP
-  // (exponente 0 en pantalla; PEND-008 sin decidir). Idempotente por ids fijos.
+  // Precios en unidades menores (COP en centavos). Idempotente por ids fijos.
   for (const name of DEMO_CATEGORIES) {
     await pools.admin.query(
       `INSERT INTO catalog_categories (id, tenant_id, name) VALUES ($1, $2, $3)

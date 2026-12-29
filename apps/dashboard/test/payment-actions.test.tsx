@@ -50,7 +50,7 @@ describe('CreateRefundForm', () => {
     // Confirmación explícita ANTES de tocar la red.
     expect(fn).not.toHaveBeenCalled();
     expect(screen.getByText(/¿Confirmar la devolución de/)).toBeInTheDocument();
-    expect(screen.getByText('$ 20.000')).toBeInTheDocument();
+    expect(screen.getByText('$ 20.000,00')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
     await waitFor(() => expect(screen.getByText('Devolución registrada ✓')).toBeInTheDocument());
@@ -62,7 +62,7 @@ describe('CreateRefundForm', () => {
     expect(headers['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
     expect(JSON.parse(String(init.body))).toEqual({
       payment_intent_id: 'pi_1',
-      amount: 20_000,
+      amount: 2_000_000,
       reason: 'cliente lo pidió',
     });
   });
