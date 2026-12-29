@@ -55,7 +55,8 @@ beforeAll(async () => {
   other = await ctx.createTenant('Otro restaurante');
   for (const t of [tenant, other]) {
     await ctx.admin.query(
-      `INSERT INTO merchants (tenant_id, name, country, default_currency) VALUES ($1, 'Local', 'VE', 'VES')`,
+      `INSERT INTO merchants (tenant_id, name, country, default_currency, tax_id)
+       VALUES ($1, 'Local', 'VE', 'VES', 'J070133805')`,
       [t]
     );
   }

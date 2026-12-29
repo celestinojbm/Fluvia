@@ -199,8 +199,8 @@ beforeAll(async () => {
   const m = await adminPool.query<{ id: string }>(
     // Tienda de Caracas: mercado VE (sin país, la tabla asume 'CO' y el saldo
     // Fluvia —programa VES/USD— no se ofrece en ese mercado).
-    `INSERT INTO merchants (tenant_id, name, country, default_currency)
-     VALUES ($1, 'Casa Ávila', 'VE', 'VES') RETURNING id`,
+    `INSERT INTO merchants (tenant_id, name, country, default_currency, tax_id)
+     VALUES ($1, 'Casa Ávila', 'VE', 'VES', 'J070133805') RETURNING id`,
     [shopOrg]
   );
   merchantId = m.rows[0]!.id;

@@ -43,6 +43,8 @@ interface ShopSpec {
   area: string;
   summary: string;
   currency: 'VES' | 'USD';
+  /** RIF inventado (serie 999999xx) con dígito verificador correcto: lo exige 0072. */
+  taxId: string;
   pickup: boolean;
   delivery: boolean;
   deliveryTerms: string;
@@ -70,6 +72,7 @@ export const SHOPS_DEMO = {
       area: 'Los Palos Grandes',
       summary: 'Cerámica, madera y textiles para la mesa, hechos en pequeños lotes.',
       currency: 'VES',
+      taxId: 'J999999017',
       pickup: true,
       delivery: true,
       deliveryTerms:
@@ -152,6 +155,7 @@ export const SHOPS_DEMO = {
       area: 'El Viñedo',
       summary: 'Ropa ligera de lino y algodón, accesorios y mochilas para el calor.',
       currency: 'USD',
+      taxId: 'J999999025',
       pickup: false,
       delivery: true,
       deliveryTerms:
@@ -225,6 +229,7 @@ export const SHOPS_DEMO = {
       area: 'Bella Vista',
       summary: 'Accesorios para trabajar y estudiar, y equipos fotográficos restaurados.',
       currency: 'USD',
+      taxId: 'J999999033',
       pickup: true,
       delivery: false,
       deliveryTerms: 'Retiro en tienda con tu número de pedido, de lunes a viernes.',
@@ -288,13 +293,15 @@ export async function seedShopsDemo(env: string, pools: { admin: Pool }): Promis
     // Tiendas venezolanas (Caracas, Valencia, Maracaibo): mercado VE. El
     // default de la tabla es 'CO'; las capacidades por mercado dependen de esto.
     await a.query(
-      `INSERT INTO merchants (id, tenant_id, name, country, default_currency)
-       VALUES ($1, $2, $3, 'VE', $4) ON CONFLICT DO NOTHING`,
-      [merchant, org, s.name, s.currency]
+      `INSERT INTO merchants (id, tenant_id, name, country, default_currency, state_affiliation, tax_id)
+       VALUES ($1, $2, $3, 'VE', $4, 'none', $5) ON CONFLICT DO NOTHING`,
+      [merchant, org, s.name, s.currency, s.taxId]
     );
-    await a.query(`UPDATE merchants SET country = 'VE' WHERE id = $1 AND country <> 'VE'`, [
-      merchant,
-    ]);
+    await a.query(
+      `UPDATE merchants SET country = 'VE', tax_id = $2
+       WHERE id = $1 AND (country <> 'VE' OR tax_id IS DISTINCT FROM $2)`,
+      [merchant, s.taxId]
+    );
     await a.query(
       `INSERT INTO memberships (id, tenant_id, user_id, role) VALUES ($1, $2, $3, 'owner')
        ON CONFLICT DO NOTHING`,
