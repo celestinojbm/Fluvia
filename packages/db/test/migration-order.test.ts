@@ -58,6 +58,17 @@ const REVIEWED_REDEFINITIONS: Record<string, string[]> = {
     '0074_merchant_protected_columns_by_privilege.sql',
     '0075_merchant_tax_id_protected_by_privilege.sql',
   ],
+  // 0080 separa los cobros en otra moneda; 0082 compara con la liquidación
+  // pactada. 0082 se escribió sobre 0080 y las dos llegaron juntas a `main` (#144).
+  'function sweep_settlement_reports': [
+    '0028_reconciliation_sweep.sql',
+    '0080_reconciliation_currency_mismatch.sql',
+    '0082_reconciliation_agreed_settlement.sql',
+  ],
+  'function materialize_reconciliation_case': [
+    '0029_operational_cases.sql',
+    '0080_reconciliation_currency_mismatch.sql',
+  ],
 };
 
 const IDENT = '(?:[a-z_][a-z0-9_]*\\.)?([a-z_][a-z0-9_]*)';
