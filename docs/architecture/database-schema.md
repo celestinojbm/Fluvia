@@ -25,6 +25,25 @@ Runner: `packages/db/src/migrate.ts` — orden lexicográfico, una transacción 
 3. ~~`ledger_transactions` causal + `balance_projections` + constraint de balanceo~~ **Aplicado en `0007_ledger_core.sql`.**
 4. Tablas de inbox (`provider_events`) y webhooks salientes (F3).
 
+## Planes de cuotas — `0081_installment_plans.sql` (#93)
+
+Moneda del **contrato** separada de la moneda de **pago**, en el plan y en cada cuota. El plan y la cuota no existían en el esquema; esta migración los crea.
+
+| Tabla | Columnas | Clasificación |
+|-------|----------|---------------|
+| `installment_plans` | `tenant_id`, `merchant_id`, `customer_id`, `contract_currency` `CHAR(3)`, `contract_amount` `BIGINT` (unidades menores), `payment_currency` `CHAR(3)`, `installment_count` `SMALLINT` (1–60, cota técnica), `created_at` | Financiero-operativo · tenant-scoped (RLS `ENABLE`+`FORCE`, política `tenant_isolation`) · append-only, no se purga |
+| `installments` | `tenant_id`, `plan_id`, `sequence` `SMALLINT`, `due_date` `DATE`, `contract_currency`, `contract_amount` `BIGINT` (en la moneda del contrato), `payment_currency`, `created_at` | Igual que el plan |
+
+Reglas que hace cumplir el motor:
+
+- **Dos columnas, nunca una**: `contract_currency` y `payment_currency` son `NOT NULL` con formato ISO 4217 en ambas tablas. Pueden coincidir; ninguna se infiere de la otra.
+- **La cuota no contradice a su plan**: FK compuesta `installments_plan_terms_fk` `(plan_id, tenant_id, contract_currency, payment_currency)` → `installment_plans_terms_key`. También impide cruzar tenant (patrón AUD-P1-001, como las FK compuestas del plan a `merchants` y `customers`).
+- **El calendario cuadra al COMMIT**: constraint triggers diferidos `installment_plans_schedule_complete` e `installments_schedule_complete` (`fluvia_installment_plan_assert_schedule()`, `FLUVIA_INSTALLMENT_SCHEDULE`, SQLSTATE `23514`): exactamente `installment_count` cuotas numeradas 1..N, la suma de `contract_amount` de las cuotas es el `contract_amount` del plan, y los vencimientos son estrictamente crecientes. Atrapa también la cuota añadida después a un plan ya confirmado.
+- **Términos inmutables**: sin `UPDATE`, `DELETE` ni `TRUNCATE` en ninguna de las dos tablas (`fluvia_forbid_mutation()`), y `fluvia_app` solo tiene `SELECT` e `INSERT`.
+- **Un plan nuevo es dinero nuevo**: `installment_plans_flow_guard` (`BEFORE INSERT`) aplica el kill switch de 0068 (`FV451`) y el comercio congelado de 0069 (`FV453`).
+
+Fuera de alcance, a propósito: pagos y conversión (tasa, fecha y fuente por cuota: #94), FSM de cuota, mora e interés (BNPL-01, #95), acreedor del plan (#82), ledger, outbox y API pública. Servicio: `InstallmentPlanService` en `@fluvia/payments-core` (plano interno).
+
 ## Convenciones para toda migración futura
 
 Ver `data-model.md` §2. Además: migraciones expand-and-contract (nunca destructivas automáticas), dry-run en CI contra base con datos, y toda tabla nueva declara en el PR su clasificación de datos y si es tenant-scoped (RLS) o global.
