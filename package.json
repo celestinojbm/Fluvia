@@ -12,6 +12,7 @@
     "build": "turbo run build",
     "test": "pnpm -r --workspace-concurrency=1 run test",
     "migrate": "pnpm --filter @fluvia/db run migrate",
+    "demo": "pnpm --silent --filter @fluvia/api run demo",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,js,json,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,js,json,yml,yaml}\"",
