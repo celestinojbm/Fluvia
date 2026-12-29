@@ -217,8 +217,8 @@ beforeAll(async () => {
   await app.ready();
   posting = new PostingService(new LedgerService(appPool), appPool);
   const m = await adminPool.query<{ id: string }>(
-    `INSERT INTO merchants (tenant_id, name, country, default_currency)
-     VALUES ($1, 'Librería Orinoco', 'VE', 'VES') RETURNING id`,
+    `INSERT INTO merchants (tenant_id, name, country, default_currency, tax_id)
+     VALUES ($1, 'Librería Orinoco', 'VE', 'VES', 'J070133805') RETURNING id`,
     [shopOrg]
   );
   merchantId = m.rows[0]!.id;
