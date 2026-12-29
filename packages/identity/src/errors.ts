@@ -99,6 +99,29 @@ export function isMerchantOnboardingBlockedDbError(err: unknown): boolean {
   );
 }
 
+/**
+ * #90 — el MOTOR (0071) no deja activo un comercio con una coincidencia SDN
+ * abierta o confirmada (o una nueva sin registrar). Solo lo ve el plano de
+ * plataforma (descongelar); al comercio no se le dice que tiene una coincidencia.
+ */
+export class MerchantSanctionsHoldError extends IdentityError {
+  constructor() {
+    super('Merchant has a sanctions screening match pending review or confirmed (#90)');
+  }
+}
+
+/** SQLSTATE del guard de sanciones de comercios (0071). */
+export const MERCHANT_SANCTIONS_HOLD_SQLSTATE = 'FV454';
+
+/** true si err viene del guard de sanciones de comercios (0071). */
+export function isMerchantSanctionsHoldDbError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { code?: unknown }).code === MERCHANT_SANCTIONS_HOLD_SQLSTATE
+  );
+}
+
 /** true si err es una violacion de unicidad de Postgres (23505), opcionalmente de un constraint concreto. */
 export function isUniqueViolation(err: unknown, constraint?: string): boolean {
   const e = err as { code?: string; constraint?: string } | null;
