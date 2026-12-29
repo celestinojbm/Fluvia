@@ -10,6 +10,7 @@ import { INTENT_TRANSITIONS, canTransition, type IntentStatus } from './fsm.js';
 import {
   InvalidStateTransitionError,
   PaymentIntentNotFoundError,
+  SaleReleaseUnverifiedError,
   SettlementAmountOutOfRangeError,
 } from './errors.js';
 
@@ -35,6 +36,8 @@ export interface CreateIntentInput {
   description?: string;
   captureMethod?: 'automatic' | 'manual';
   metadata?: Record<string, string>;
+  /** Link que originó el intent (vínculo persistente venta → intents, 0046). */
+  paymentLinkId?: string;
   /**
    * Liquidación en OTRA moneda (issue #84): la tasa `amount.currency → quote`
    * con su fuente y vigencia. El servicio calcula el monto de liquidación (un
@@ -70,6 +73,8 @@ export interface PaymentIntentDto {
   failureCode: string | null;
   /** `null` si el intent se liquida en su propia moneda. */
   settlement: PaymentIntentSettlementDto | null;
+  /** Link de origen; null = intent directo o anterior al vínculo (0046). */
+  paymentLinkId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -103,13 +108,14 @@ interface IntentRow {
   fx_rate: string | null;
   fx_rate_source: string | null;
   fx_rate_as_of: Date | null;
+  payment_link_id: string | null;
   created_at: Date;
   updated_at: Date;
 }
 
 const INTENT_COLUMNS = `id, tenant_id, merchant_id, amount::text, currency, status,
   capture_method, amount_captured::text, amount_refunded::text, version::text,
-  failure_code, settlement_currency, settlement_amount::text,
+  failure_code, payment_link_id, settlement_currency, settlement_amount::text,
   trim_scale(fx_rate)::text AS fx_rate, fx_rate_source, fx_rate_as_of,
   created_at, updated_at`;
 
@@ -138,10 +144,18 @@ function toDto(r: IntentRow): PaymentIntentDto {
     version: r.version,
     failureCode: r.failure_code,
     settlement: toSettlementDto(r),
+    paymentLinkId: r.payment_link_id,
     createdAt: r.created_at.toISOString(),
     updatedAt: r.updated_at.toISOString(),
   };
 }
+
+/** Estados en los que el intent aún no cobra ni retiene nada en el proveedor. */
+const PRE_CHARGE: ReadonlySet<IntentStatus> = new Set<IntentStatus>([
+  'created',
+  'requires_payment_method',
+  'requires_confirmation',
+]);
 
 export class PaymentIntentService {
   constructor(
@@ -169,9 +183,10 @@ export class PaymentIntentService {
       }
       const res = await c.query<IntentRow>(
         `INSERT INTO payment_intents
-           (tenant_id, merchant_id, amount, currency, description, capture_method, metadata, status,
+           (tenant_id, merchant_id, amount, currency, description, capture_method, metadata,
+            payment_link_id, status,
             settlement_currency, settlement_amount, fx_rate, fx_rate_source, fx_rate_as_of)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'created', $8, $9, $10, $11, $12)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'created', $9, $10, $11, $12, $13)
          RETURNING ${INTENT_COLUMNS}`,
         [
           input.tenantId,
@@ -181,6 +196,7 @@ export class PaymentIntentService {
           input.description ?? null,
           input.captureMethod ?? 'automatic',
           JSON.stringify(input.metadata ?? {}),
+          input.paymentLinkId ?? null,
           settlement?.currency ?? null,
           settlement?.amount.toString() ?? null,
           rate?.toDecimalString() ?? null,
@@ -236,6 +252,17 @@ export class PaymentIntentService {
       if (!row) throw new PaymentIntentNotFoundError();
       if (!canTransition(INTENT_TRANSITIONS, row.status, to)) {
         throw new InvalidStateTransitionError(row.status, to);
+      }
+      // Venta de cobro único (0046/0047): cancelar LOCALMENTE un intent que ya
+      // retiene la venta (p. ej. `authorized`: fondos retenidos en el
+      // proveedor) la liberaría sin anulación verificada. Error de dominio
+      // limpio; el trigger del motor es la garantía para cualquier otro camino.
+      if (to === 'canceled' && !PRE_CHARGE.has(row.status)) {
+        const sc = await c.query<{ single_charge_link_id: string | null }>(
+          `SELECT single_charge_link_id FROM payment_intents WHERE id = $1`,
+          [intentId]
+        );
+        if (sc.rows[0]?.single_charge_link_id) throw new SaleReleaseUnverifiedError();
       }
 
       const res = await c.query<IntentRow>(

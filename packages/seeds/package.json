@@ -12,14 +12,17 @@
   "scripts": {
     "build": "tsc --noEmit",
     "test": "vitest run",
-    "seed": "tsx src/run.ts"
+    "seed": "tsx src/run.ts",
+    "seed:restaurantes": "tsx src/run-restaurantes.ts",
+    "seed:tiendas": "tsx src/run-tiendas.ts"
   },
   "dependencies": {
     "@fluvia/auth": "workspace:*",
     "@fluvia/config": "workspace:*",
     "@fluvia/db": "workspace:*",
     "@fluvia/ledger": "workspace:*",
-    "@fluvia/money": "workspace:*"
+    "@fluvia/money": "workspace:*",
+    "@fluvia/personal": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

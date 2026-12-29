@@ -32,9 +32,37 @@ import {
   ResilientProvider,
   isFlowSuspendedDbError,
   isMerchantFrozenDbError,
+  SqlProviderOperationStore,
+  UncertainPaymentResolver,
+  isSaleReleaseUnverified,
+  isSingleChargeViolation,
 } from '@fluvia/payments-core';
 import { LedgerService, PostingService } from '@fluvia/ledger';
+import {
+  CatalogService,
+  DirectoryService,
+  CustomerDirectory,
+  InstallmentSandboxService,
+  InventoryService,
+  BusinessProfileService,
+  VenueService,
+  DiningService,
+  BillService,
+  InPersonService,
+  OrderService,
+  ShopService,
+  SummaryService,
+  isInstallmentPlanActive,
+  isOrderCancelled,
+} from '@fluvia/commerce';
 import { MetricsRegistry } from '@fluvia/observability';
+import {
+  FluviaCardNetwork,
+  FluviaRoutingProvider,
+  createPersonalServices,
+  sandboxScenarioFaults,
+  type PersonalServices,
+} from '@fluvia/personal';
 import { registerAuthRoutes, type AuthRateLimits } from './routes/auth.js';
 import type { RateLimiter } from './rate-limit.js';
 import { registerAccountRoutes, registerOrganizationRoutes } from './routes/organizations.js';
@@ -56,6 +84,35 @@ import { registerDashboardRoutes } from './routes/dashboard.js';
 import { registerExportRoutes } from './routes/exports.js';
 import { registerSettlementRoutes } from './routes/settlements.js';
 import { registerCaseRoutes } from './routes/cases.js';
+import { registerCommerceRoutes } from './routes/commerce.js';
+import { registerDiningRoutes } from './routes/dining.js';
+import { registerInPersonRoutes } from './routes/in-person.js';
+import { buyerTools } from './buyer-tools.js';
+import { buyerAuthenticator } from './buyer-auth.js';
+import { registerDirectoryRoutes } from './routes/directory.js';
+import { registerAssistantRoutes } from './routes/assistant.js';
+import { commerceTools, personalTools } from './assistant-tools.js';
+import {
+  AssistantEngine,
+  AssistantStore,
+  LocalPrivateStorage,
+  createAssistantProviders,
+  loadAssistantLimits,
+  loadAssistantProviders,
+  resolveActions,
+  type AssistantProviders,
+  type BlobStorage,
+  type ConcurrencyGate,
+} from '@fluvia/assistant';
+import { registerPersonalRoutes } from './routes/personal.js';
+import { registerShopMerchantRoutes } from './routes/shops.js';
+import { registerJourneyRoutes } from './routes/journeys.js';
+import { JourneyService } from './journeys.js';
+import { CapabilityService } from '@fluvia/capabilities';
+import { registerFxRoutes } from './routes/fx.js';
+import { FxService } from './fx/service.js';
+import { fxRefreshConfigFromEnv } from './fx/refresher.js';
+import { registerProgramOpsRoutes } from './routes/program-ops.js';
 import { createSecurity } from './security.js';
 import { registerMetrics } from './metrics.js';
 import { findCardData } from './card-data-guard.js';
@@ -73,6 +130,11 @@ export interface BuildAppOptions {
   adminPool?: Pool;
   /** Servicio de autenticacion (pool fluvia_auth). Opcional en tests de plataforma. */
   authService?: AuthService;
+  /**
+   * Jornada integral: pool fluvia_auth para las credenciales y sesiones del
+   * CLIENTE de Fluvia Personal. Sin él, las rutas del programa no se registran.
+   */
+  authPool?: Pool;
   identityService?: IdentityService;
   apiKeyService?: ApiKeyService;
   /** Override de limites de tasa de /v1/auth/* (tests usan ventanas cortas). */
@@ -87,6 +149,25 @@ export interface BuildAppOptions {
   /** Solo tests: captura el output del logger para verificar la redacción
    *  sobre la instancia REAL de pino del app (no una copia de la config). */
   loggerStream?: { write: (msg: string) => void };
+  /**
+   * Asistente «Fluvia». Por defecto lee process.env (proveedores reales solo
+   * con TODAS sus credenciales; si no, simulados) y guarda adjuntos en
+   * ASSISTANT_STORAGE_DIR. Los tests inyectan almacenamiento y proveedores.
+   */
+  assistant?: {
+    env?: Record<string, string | undefined>;
+    storage?: BlobStorage;
+    providers?: AssistantProviders;
+    /** Respuestas en curso por titular: Redis con varias réplicas (server.ts). */
+    concurrency?: ConcurrencyGate;
+  };
+  /** Tasas de referencia (server.ts arranca el refresco con este servicio). */
+  fx?: FxService;
+  /**
+   * Escenarios SANDBOX de la red Fluvia (respuesta perdida en importes que
+   * terminan en 13 unidades menores). Solo se honra en local/test.
+   */
+  sandboxScenarios?: boolean;
 }
 
 // F1-08: la taxonomia vive en error-catalog.ts (catalogo versionado con
@@ -128,6 +209,7 @@ export function buildApp({
   appPool,
   adminPool,
   authService,
+  authPool,
   identityService,
   apiKeyService,
   authRateLimits,
@@ -135,6 +217,9 @@ export function buildApp({
   metricsRegistry,
   rateLimiter,
   loggerStream,
+  assistant,
+  fx,
+  sandboxScenarios,
 }: BuildAppOptions): FastifyInstance {
   const app = Fastify({
     logger: {
@@ -294,7 +379,30 @@ export function buildApp({
     // adapters reales llegan en Fase 5 tras la matriz de jurisdiccion. F3-04:
     // timeout real + circuit breaker alrededor de CUALQUIER adapter — un solo
     // proveedor comparte circuito entre confirm y refund.
-    const provider = new ResilientProvider(new MockPaymentProvider());
+    //
+    // Jornada integral: el MockProvider REGISTRA sus decisiones (proveedor
+    // simulado consultable: los inciertos se resuelven por consulta, no por
+    // suposición) y, si hay organización programa configurada, un proveedor de
+    // ENRUTAMIENTO manda los códigos `fcp_` de Fluvia Personal a la red Fluvia
+    // simulada. Para el resto de tokens el comportamiento es el de siempre.
+    const personal: PersonalServices | undefined = authPool
+      ? createPersonalServices({ app: appPool, auth: authPool })
+      : undefined;
+    const simulatedProvider = new MockPaymentProvider(new SqlProviderOperationStore(appPool));
+    const routedProvider =
+      personal && config.programTenantId
+        ? new FluviaRoutingProvider(
+            simulatedProvider,
+            new FluviaCardNetwork(
+              config.programTenantId,
+              personal.authorizations,
+              sandboxScenarios && (config.env === 'local' || config.env === 'test')
+                ? sandboxScenarioFaults()
+                : {}
+            )
+          )
+        : simulatedProvider;
+    const provider = new ResilientProvider(routedProvider);
     const idempotencyService = new IdempotencyService(appPool, {
       retentionHours: config.idempotencyRetentionHours,
     });
@@ -409,6 +517,168 @@ export function buildApp({
       payoutService,
       reconciliationService,
     });
+    // Plataforma del comercio (sandbox): catálogo, pedidos (venta de cobro
+    // único por pedido), clientes, indicadores/caja y cuotas SIMULADAS.
+    const orderService = new OrderService(appPool, paymentLinkService);
+    registerCommerceRoutes(app, {
+      security,
+      idempotencyService,
+      catalogService: new CatalogService(appPool),
+      orderService,
+      customerDirectory: new CustomerDirectory(appPool),
+      summaryService: new SummaryService(appPool),
+      installmentService: new InstallmentSandboxService(appPool, orderService),
+      inventoryService: new InventoryService(appPool),
+    });
+    // Restaurantes / tipo de negocio: configuración del local, pedidos de
+    // mesa, KDS en vivo y QR público (menú + pedido propio). Permisos de local
+    // (venue_staff) evaluados en el servidor.
+    const diningService = new DiningService(appPool);
+    const billService = new BillService(appPool, paymentLinkService, diningService);
+    const businessService = new BusinessProfileService(appPool);
+    const venueService = new VenueService(appPool);
+    const sandboxSimulation = config.env === 'local' || config.env === 'test';
+    registerDiningRoutes(app, {
+      security,
+      idempotencyService,
+      businessService,
+      venueService,
+      diningService,
+      billService,
+      sandboxSimulation,
+      limiter: rateLimiter,
+      checkoutBaseUrl: config.checkoutBaseUrl,
+    });
+    // Cobro presencial: sobre ventas de cobro único existentes; resultado
+    // fijado por el servidor desde el intent. Simulador solo en local/test.
+    registerInPersonRoutes(app, {
+      security,
+      venueService,
+      sandboxSimulation,
+      inPersonService: new InPersonService(appPool, {
+        business: businessService,
+        paymentLinks: paymentLinkService,
+        checkout: checkoutSessionService,
+        sandbox: sandboxSimulation,
+      }),
+    });
+    // Tasas de referencia (BCV, USDT): lectura de la caché compartida.
+    {
+      const fxCfg = fxRefreshConfigFromEnv(process.env);
+      const fxService =
+        fx ??
+        new FxService(appPool, {
+          refreshEnabled: fxCfg.enabled,
+          bcvIntervalSeconds: fxCfg.bcvIntervalSeconds,
+          usdtIntervalSeconds: fxCfg.usdtIntervalSeconds,
+          coingeckoKey: fxCfg.coingeckoApiKey ? (fxCfg.coingeckoPro ? 'pro' : 'demo') : 'sin_clave',
+        });
+      registerFxRoutes(app, { fx: fxService, limiter: rateLimiter });
+    }
+    // Directorio «Dónde comprar»: perfiles PUBLICADOS explícitamente por cada
+    // comercio; lectura pública limitada por IP.
+    registerDirectoryRoutes(app, {
+      security,
+      directoryService: new DirectoryService(appPool),
+      limiter: rateLimiter,
+    });
+    // Tiendas Fluvia: el comercio publica su catálogo existente; el pedido es
+    // un pedido normal del comercio (precio del servidor, reserva, cobro único).
+    const shopService = new ShopService(appPool, orderService);
+    registerShopMerchantRoutes(app, { security, shops: shopService, limiter: rateLimiter });
+    // Jornada integral: Fluvia Personal (plano del cliente) y Fluvia
+    // Operaciones (plano de operador sobre la organización programa), más la
+    // resolución verificable de cobros/devoluciones inciertos del comercio.
+    const merchantResolver = new UncertainPaymentResolver(
+      appPool,
+      routedProvider,
+      confirmationService,
+      refundService
+    );
+    // Ecosistema: el mismo caso para Personal, Comercio y Operaciones, y las
+    // capacidades por mercado (techo del catálogo − retiradas de Operaciones).
+    const capabilityService = new CapabilityService(appPool, config.programTenantId);
+    const journeyService = new JourneyService(appPool, orderService, config.programTenantId);
+    registerJourneyRoutes(app, {
+      security,
+      appPool,
+      journeys: journeyService,
+      capabilities: capabilityService,
+      resolver: merchantResolver,
+      programTenantId: config.programTenantId,
+    });
+    if (personal) {
+      registerPersonalRoutes(app, {
+        personal,
+        rateLimits: authRateLimits,
+        limiter: rateLimiter,
+        shop: {
+          shops: shopService,
+          links: paymentLinkService,
+          checkout: checkoutSessionService,
+          checkoutBaseUrl: config.checkoutBaseUrl,
+          journeys: journeyService,
+          capabilities: capabilityService,
+        },
+      });
+    }
+    const personalOrFallback = personal ?? createPersonalServices({ app: appPool, auth: appPool });
+    registerProgramOpsRoutes(app, {
+      security,
+      personal: personalOrFallback,
+      merchantResolver,
+      sandboxSimulation: config.env === 'local' || config.env === 'test',
+    });
+
+    // Asistente «Fluvia» (Personal y Comercio): herramientas de LECTURA,
+    // proveedores intercambiables, adjuntos en almacenamiento privado.
+    const env = assistant?.env ?? process.env;
+    const limits = loadAssistantLimits(env);
+    const providers = assistant?.providers ?? createAssistantProviders(loadAssistantProviders(env));
+    const storage =
+      assistant?.storage ?? new LocalPrivateStorage(env.ASSISTANT_STORAGE_DIR ?? '.data/assistant');
+    const store = new AssistantStore(appPool);
+    const directory = new DirectoryService(appPool);
+    const pTools = personalTools(personalOrFallback, directory, shopService);
+    const cTools = commerceTools({
+      summary: new SummaryService(appPool),
+      directory,
+      listUncertain: (t) => merchantResolver.listUncertain(t),
+    });
+    const bTools = buyerTools({
+      appPool,
+      dining: diningService,
+      bills: billService,
+      venue: venueService,
+    });
+    registerAssistantRoutes(app, {
+      security,
+      authenticateBuyer: buyerAuthenticator({
+        appPool,
+        checkout: checkoutSessionService,
+        dining: diningService,
+      }),
+      authenticateConsumer: async (token) => {
+        const id = await personalOrFallback.consumerAuth.authenticate(token);
+        return { consumerId: id.consumerId, tenantId: id.tenantId };
+      },
+      engine: new AssistantEngine({
+        store,
+        storage,
+        provider: providers.conversation,
+        limits,
+        // Mapa EXPLÍCITO: cada superficie solo ve sus herramientas.
+        tools: (surface) =>
+          surface === 'personal' ? pTools : surface === 'buyer' ? bTools : cTools,
+        concurrency: assistant?.concurrency,
+      }),
+      store,
+      storage,
+      providers,
+      limits,
+      resolveActions: (ids, surface, orgId) => resolveActions(ids, surface, orgId),
+      limiter: rateLimiter,
+    });
   }
 
   app.setNotFoundHandler((req, reply) => {
@@ -447,6 +717,41 @@ export function buildApp({
       return reply
         .code(ERROR_CATALOG.merchant_frozen.status)
         .send(errorBody('merchant_frozen', req.id));
+    }
+
+    // Garantía final del motor (índice único 0046): si un camino se saltara el
+    // guard de servicio, el 23505 se traduce al mismo conflicto de dominio.
+    if (isSingleChargeViolation(err)) {
+      req.log.warn({ err }, 'single-charge index rejected a second charge');
+      return reply
+        .code(ERROR_CATALOG.sale_already_charged.status)
+        .send(errorBody('sale_already_charged', req.id));
+    }
+
+    // Guard del motor (0047): una venta de cobro único no se libera sin un
+    // hecho verificado del proveedor, venga del camino que venga.
+    if (isSaleReleaseUnverified(err)) {
+      req.log.warn({ err }, 'single-charge release guard rejected a local release');
+      return reply
+        .code(ERROR_CATALOG.sale_release_unverified.status)
+        .send(errorBody('sale_release_unverified', req.id));
+    }
+
+    // Guard del motor (0050): con un plan de cuotas SANDBOX vivo, la venta no
+    // empieza otro cobro (tarjeta/transferencia), venga del camino que venga.
+    if (isInstallmentPlanActive(err)) {
+      req.log.warn({ err }, 'sandbox installment plan blocked a charge');
+      return reply
+        .code(ERROR_CATALOG.installment_plan_active.status)
+        .send(errorBody('installment_plan_active', req.id));
+    }
+
+    // Guard del motor (0051): la venta fue anulada; ningún checkout suyo cobra.
+    if (isOrderCancelled(err)) {
+      req.log.warn({ err }, 'cancelled sale blocked a charge or plan');
+      return reply
+        .code(ERROR_CATALOG.order_cancelled.status)
+        .send(errorBody('order_cancelled', req.id));
     }
 
     const code = DOMAIN_ERROR_CODES[err.name];

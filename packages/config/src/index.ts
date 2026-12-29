@@ -51,6 +51,12 @@ const EnvSchema = z.object({
   // siguientes sin dejar rastro.
   WORKER_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(3_600_000).default(300_000),
   WORKER_LOCK_TIMEOUT_MS: z.coerce.number().int().min(100).max(600_000).default(30_000),
+  // Interfaz del servidor de métricas del worker. Por defecto todas (lo que
+  // espera el scrape en contenedor); las demos locales usan 127.0.0.1.
+  WORKER_METRICS_HOST: z
+    .string()
+    .regex(/^(\d{1,3}(\.\d{1,3}){3}|::1?|localhost)$/, 'IP literal, :: o localhost')
+    .default('0.0.0.0'),
   PURGE_ENABLED: z.enum(['true', 'false']).default('true'),
   PURGE_INTERVAL_MS: z.coerce.number().int().min(1000).max(86_400_000).default(3_600_000),
   INBOX_ENABLED: z.enum(['true', 'false']).default('true'),
@@ -58,6 +64,10 @@ const EnvSchema = z.object({
   ATTEMPTS_WATCHDOG_ENABLED: z.enum(['true', 'false']).default('true'),
   ATTEMPTS_WATCHDOG_INTERVAL_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
   MOCK_WEBHOOK_SECRET: z.string().min(16).optional(),
+  // Jornada integral: organización PROGRAMA de Fluvia Personal a la que la red
+  // Fluvia (simulada) enruta los códigos `fcp_` de los checkouts de comercio.
+  // Opcional: sin ella, los códigos se rechazan como método inválido.
+  FLUVIA_PROGRAM_TENANT_ID: z.string().uuid().optional(),
   WEBHOOK_SECRET_ENC_KEY: z
     .string()
     .regex(/^[0-9a-f]{64}$/i, 'must be 64 hex chars')
@@ -83,6 +93,8 @@ const EnvSchema = z.object({
   PAYOUTS_WATCHDOG_INTERVAL_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
   PAYOUTS_REDRIVER_ENABLED: z.enum(['true', 'false']).default('true'),
   PAYOUTS_REDRIVER_INTERVAL_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
+  PROGRAM_MAINTENANCE_ENABLED: z.enum(['true', 'false']).default('true'),
+  PROGRAM_MAINTENANCE_INTERVAL_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
   DISPUTES_WATCHDOG_ENABLED: z.enum(['true', 'false']).default('true'),
   DISPUTES_WATCHDOG_INTERVAL_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
   // #92/#108: cola pending_review y comercios activos en la denylist (0070).
@@ -194,6 +206,7 @@ export interface AppConfig {
     statementTimeoutMs: number;
     lockTimeoutMs: number;
   };
+  workerMetricsHost: string;
   /** Job de purga de datos tecnicos (F1-09; la politica vive en la BD). */
   purge: {
     enabled: boolean;
@@ -242,6 +255,11 @@ export interface AppConfig {
     enabled: boolean;
     intervalMs: number;
   };
+  /** Jornada integral: resolución periódica de inciertos y mantenimiento del programa. */
+  programMaintenance: {
+    enabled: boolean;
+    intervalMs: number;
+  };
   /** Watchdog de disputas: salud de fondos apartados + envejecidas (F4-10). */
   disputesWatchdog: {
     enabled: boolean;
@@ -275,6 +293,8 @@ export interface AppConfig {
   platformFeeBps: number;
   /** Orígenes CORS permitidos (F3-11a). Vacío = ningún cross-origin; `['*']` = todos. */
   corsAllowedOrigins: string[];
+  /** Organización programa de Fluvia Personal (red Fluvia simulada); opcional. */
+  programTenantId?: string;
 }
 
 export class ConfigError extends Error {
@@ -420,6 +440,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       statementTimeoutMs: e.WORKER_STATEMENT_TIMEOUT_MS,
       lockTimeoutMs: e.WORKER_LOCK_TIMEOUT_MS,
     },
+    workerMetricsHost: e.WORKER_METRICS_HOST,
     purge: {
       enabled: e.PURGE_ENABLED === 'true',
       intervalMs: e.PURGE_INTERVAL_MS,
@@ -459,6 +480,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       enabled: e.PAYOUTS_REDRIVER_ENABLED === 'true',
       intervalMs: e.PAYOUTS_REDRIVER_INTERVAL_MS,
     },
+    programMaintenance: {
+      enabled: e.PROGRAM_MAINTENANCE_ENABLED === 'true',
+      intervalMs: e.PROGRAM_MAINTENANCE_INTERVAL_MS,
+    },
     disputesWatchdog: {
       enabled: e.DISPUTES_WATCHDOG_ENABLED === 'true',
       intervalMs: e.DISPUTES_WATCHDOG_INTERVAL_MS,
@@ -485,5 +510,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     corsAllowedOrigins: e.CORS_ALLOWED_ORIGINS.split(',')
       .map((o) => o.trim())
       .filter((o) => o.length > 0),
+    ...(e.FLUVIA_PROGRAM_TENANT_ID ? { programTenantId: e.FLUVIA_PROGRAM_TENANT_ID } : {}),
   };
 }

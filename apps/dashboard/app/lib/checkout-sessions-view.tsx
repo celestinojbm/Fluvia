@@ -1,6 +1,7 @@
 import { MESSAGES, type Locale } from '../messages';
 import type { CheckoutSession } from './api';
 import { CopyUrlButton } from './copy-button';
+import { StatusBadge } from './status-labels';
 
 /**
  * Vistas de sesiones de checkout (F6.5A) — SOLO LECTURA por sesión
@@ -12,7 +13,7 @@ function shortId(v: string): string {
   return v.length > 12 ? `${v.slice(0, 8)}…${v.slice(-4)}` : v;
 }
 function when(v: string | null): string {
-  return v ? v.replace('T', ' ').slice(0, 16) : '—';
+  return v ? `${v.replace('T', ' ').slice(0, 16)} UTC` : '—';
 }
 
 export function CheckoutSessionsList({
@@ -45,7 +46,12 @@ export function CheckoutSessionsList({
         {sessions.length === 0 ? (
           <p className="empty">{t.sessionsEmpty}</p>
         ) : (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="group"
+            aria-label="Tabla (desplazable con teclado)"
+          >
             <table>
               <caption className="sr-only">{t.sessionsTitle}</caption>
               <thead>
@@ -71,7 +77,7 @@ export function CheckoutSessionsList({
                       </a>
                     </td>
                     <td>
-                      <span className={`badge badge-${s.status}`}>{s.status}</span>
+                      <StatusBadge kind="session" status={s.status} locale={locale} />
                     </td>
                     <td>{when(s.created_at)}</td>
                     <td>{when(s.expires_at)}</td>
@@ -112,8 +118,8 @@ export function CheckoutSessionDetail({
         <div>
           <h1 id="session-detail-title">{t.sessionDetailTitle}</h1>
           <p className="org">
-            <a href={`/o/${orgId}/checkout-sessions`}>{t.backToDashboard}</a> ·{' '}
-            <span className={`badge badge-${session.status}`}>{session.status}</span>
+            <a href={`/o/${orgId}/checkout-sessions`}>{t.backToList}</a> ·{' '}
+            <StatusBadge kind="session" status={session.status} locale={locale} showCode />
           </p>
         </div>
         <a className="signout" href={signOutHref}>
@@ -122,7 +128,12 @@ export function CheckoutSessionDetail({
       </header>
 
       <section className="card">
-        <div className="table-wrap">
+        <div
+          className="table-wrap"
+          tabIndex={0}
+          role="group"
+          aria-label="Tabla (desplazable con teclado)"
+        >
           <table>
             <caption className="sr-only">{t.sessionDetailTitle}</caption>
             <tbody>

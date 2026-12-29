@@ -17,7 +17,7 @@ function shortId(v: string): string {
   return v.length > 12 ? `${v.slice(0, 8)}…${v.slice(-4)}` : v;
 }
 function when(v: string | null): string {
-  return v ? v.replace('T', ' ').slice(0, 16) : '—';
+  return v ? `${v.replace('T', ' ').slice(0, 16)} UTC` : '—';
 }
 /** open / under_review: la disputa está viva y los fondos siguen apartados. */
 function isHeld(status: string): boolean {
@@ -54,7 +54,12 @@ export function DisputesList({
         {disputes.length === 0 ? (
           <p className="empty">{t.disputesEmpty}</p>
         ) : (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="group"
+            aria-label="Tabla (desplazable con teclado)"
+          >
             <table>
               <caption className="sr-only">{t.disputesTitle}</caption>
               <thead>
@@ -125,7 +130,7 @@ export function DisputesDetail({
         <div>
           <h1 id="dispute-detail-title">{t.disputes}</h1>
           <p className="org">
-            <a href={`/o/${orgId}/disputes`}>{t.backToDashboard}</a> ·{' '}
+            <a href={`/o/${orgId}/disputes`}>{t.backToList}</a> ·{' '}
             {formatAmount(dispute.amount, dispute.currency, locale)} ·{' '}
             <span className={`badge badge-${dispute.status}`}>{dispute.status}</span>
           </p>
@@ -138,7 +143,12 @@ export function DisputesDetail({
       {held && <p className="notice">{t.disputeHeldHint}</p>}
 
       <section className="card">
-        <div className="table-wrap">
+        <div
+          className="table-wrap"
+          tabIndex={0}
+          role="group"
+          aria-label="Tabla (desplazable con teclado)"
+        >
           <table>
             <caption className="sr-only">{t.disputes}</caption>
             <tbody>

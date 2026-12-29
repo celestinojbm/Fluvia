@@ -37,10 +37,16 @@ export {
   RefundAmountExceedsRemainingError,
   RefundNotFoundError,
   SettlementAmountOutOfRangeError,
+  SaleAlreadyChargedError,
+  SaleReleaseUnverifiedError,
+  isSaleReleaseUnverified,
+  isSingleChargeViolation,
 } from './errors.js';
 export {
   PaymentLinkService,
   type CreatePaymentLinkInput,
+  type PaymentLinkSaleDto,
+  type SaleCheckoutDto,
   type LinkSessionResult,
   type PaymentLinkDto,
 } from './payment-links.js';
@@ -124,12 +130,17 @@ export {
   MockPaymentProvider,
   ProviderTimeoutError,
   type PaymentProvider,
+  type ProviderOperationStore,
   type ProviderOutcome,
   type RefundPaymentInput,
   type SubmitPaymentInput,
   type SubmitPayoutInput,
 } from './provider.js';
-export { PaymentConfirmationService, type ConfirmBeginResult } from './confirmation.js';
+export {
+  PaymentConfirmationService,
+  SALE_RELEASING_STATUSES,
+  type ConfirmBeginResult,
+} from './confirmation.js';
 export { FlatBpsFeeSchedule, ZERO_FEE_SCHEDULE, type FeeSchedule } from './pricing.js';
 export { RefundService, type CreateRefundInput, type RefundDto } from './refunds.js';
 export { PayoutService, type CreatePayoutInput, type PayoutDto } from './payouts.js';
@@ -200,3 +211,10 @@ export {
   type ResolveFxRateInput,
   type ResolvedFxRate,
 } from './fx-rates.js';
+export { SqlProviderOperationStore } from './provider-store.js';
+export {
+  UncertainPaymentResolver,
+  type UncertainResolution,
+  type VerificationVerdict,
+  type VerificationActor,
+} from './uncertain-resolver.js';

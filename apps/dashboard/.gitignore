@@ -1,3 +1,6 @@
 .next/
 next-env.d.ts.timestamp
 *.tsbuildinfo
+test-results/
+playwright-report/
+next-env.d.ts

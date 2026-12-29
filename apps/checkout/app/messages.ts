@@ -18,6 +18,10 @@ interface Messages {
   methodApprove: string;
   methodDecline: string;
   methodAsync: string;
+  methodFluvia: string;
+  fluviaCodeLabel: string;
+  fluviaCodeHint: string;
+  fluviaCodeInvalid: string;
   pay: string;
   paying: string;
   statusOpen: string;
@@ -25,7 +29,15 @@ interface Messages {
   statusExpired: string;
   paymentFailed: string;
   paymentPending: string;
+  saleClosed: string;
+  saleCancelled: string;
+  payTo: string;
+  securedBy: string;
   loadError: string;
+  retry: string;
+  paymentUncertain: string;
+  checkStatus: string;
+  checking: string;
   notFound: string;
   sandboxNotice: string;
 }
@@ -37,15 +49,30 @@ export const MESSAGES: Record<Locale, Messages> = {
     methodLegend: 'Elige un método de pago (sandbox)',
     methodApprove: 'Tarjeta de prueba (aprobada)',
     methodDecline: 'Tarjeta de prueba (rechazada)',
-    methodAsync: 'PSE de prueba (asíncrono)',
+    methodAsync: 'Transferencia de prueba (asíncrona)',
+    methodFluvia: 'Fluvia Personal (saldo o cuotas)',
+    fluviaCodeLabel: 'Código de pago de Fluvia Personal',
+    fluviaCodeHint:
+      'Genéralo en tu app Fluvia Personal (Tarjetas → Pagar en comercio). Es de un solo uso y caduca en 10 minutos.',
+    fluviaCodeInvalid: 'Pega el código completo (empieza por fcp_).',
     pay: 'Pagar',
     paying: 'Procesando…',
     statusOpen: 'Pago pendiente',
     statusCompleted: '¡Pago completado! Puedes cerrar esta ventana.',
     statusExpired: 'Esta sesión de pago expiró.',
-    paymentFailed: 'El pago fue rechazado. Inténtalo con otro método.',
-    paymentPending: 'Tu pago se está procesando. Te avisaremos cuando se confirme.',
+    paymentFailed: 'El pago fue rechazado. Pide al comercio un nuevo enlace de pago.',
+    paymentPending: 'Tu pago se está procesando. Esta página se actualiza sola.',
+    saleClosed:
+      'Esta compra ya tiene otro pago aprobado o en curso. No pagues aquí: si tienes dudas, consulta con el comercio.',
+    saleCancelled: 'El comercio anuló esta compra: ya no se puede pagar. No se te cobró nada.',
+    payTo: 'Pagas a',
+    securedBy: 'Pago procesado con Fluvia',
     loadError: 'No pudimos cargar el pago. Reintenta en unos segundos.',
+    retry: 'Reintentar',
+    paymentUncertain:
+      'No pudimos confirmar el resultado del pago. No lo repitas: consulta el estado primero.',
+    checkStatus: 'Consultar estado',
+    checking: 'Consultando…',
     notFound: 'Enlace de pago inválido o expirado.',
     sandboxNotice: 'Entorno de pruebas — no se mueve dinero real.',
   },
@@ -55,59 +82,35 @@ export const MESSAGES: Record<Locale, Messages> = {
     methodLegend: 'Choose a payment method (sandbox)',
     methodApprove: 'Test card (approved)',
     methodDecline: 'Test card (declined)',
-    methodAsync: 'Test PSE (asynchronous)',
+    methodAsync: 'Test bank transfer (asynchronous)',
+    methodFluvia: 'Fluvia Personal (balance or installments)',
+    fluviaCodeLabel: 'Fluvia Personal payment code',
+    fluviaCodeHint:
+      'Create it in your Fluvia Personal app (Cards → Pay at a store). Single use, expires in 10 minutes.',
+    fluviaCodeInvalid: 'Paste the full code (starts with fcp_).',
     pay: 'Pay',
     paying: 'Processing…',
     statusOpen: 'Payment pending',
     statusCompleted: 'Payment complete! You can close this window.',
     statusExpired: 'This payment session has expired.',
-    paymentFailed: 'The payment was declined. Try another method.',
-    paymentPending: 'Your payment is processing. We will confirm shortly.',
+    paymentFailed: 'The payment was declined. Ask the merchant for a new payment link.',
+    paymentPending: 'Your payment is processing. This page updates by itself.',
+    saleClosed:
+      'This purchase already has another approved or in-progress payment. Do not pay here: if in doubt, ask the merchant.',
+    saleCancelled:
+      'The merchant cancelled this purchase: it can no longer be paid. You were not charged.',
+    payTo: 'Paying',
+    securedBy: 'Payment processed by Fluvia',
     loadError: 'We could not load the payment. Retry in a few seconds.',
+    retry: 'Retry',
+    paymentUncertain:
+      'We could not confirm the payment outcome. Do not repeat it: check the status first.',
+    checkStatus: 'Check status',
+    checking: 'Checking…',
     notFound: 'Invalid or expired payment link.',
     sandboxNotice: 'Test environment — no real money moves.',
   },
 };
 
-/**
- * Exponente ISO-4217 por moneda — espejo EXACTO de `CURRENCIES` en
- * `@fluvia/money` (la fuente de verdad del motor). El test de paridad
- * `currency-exponents.test.ts` falla si ambos divergen. COP usa exponente 2:
- * `amount` 100000 = $ 1.000,00, igual que lo contabiliza el ledger.
- */
-export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = {
-  USD: 2,
-  EUR: 2,
-  GBP: 2,
-  MXN: 2,
-  BRL: 2,
-  COP: 2,
-  VES: 2,
-  ARS: 2,
-  PEN: 2,
-  CLP: 0,
-  JPY: 0,
-};
-
-/** Moneda desconocida → 2 decimales (comportamiento previo del UI). */
-export function currencyExponent(currency: string): number {
-  return Object.prototype.hasOwnProperty.call(CURRENCY_EXPONENTS, currency)
-    ? (CURRENCY_EXPONENTS[currency] as number)
-    : 2;
-}
-
-/** Formatea unidades menores según la moneda y el locale. */
-export function formatAmount(amountMinor: number, currency: string, locale: Locale): string {
-  const exponent = currencyExponent(currency);
-  const value = amountMinor / 10 ** exponent;
-  try {
-    return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'es-CO', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: exponent,
-      maximumFractionDigits: exponent,
-    }).format(value);
-  } catch {
-    return `${value} ${currency}`;
-  }
-}
+/** Formato exacto de importes: `lib/money-format` (idéntico al del dashboard). */
+export { CURRENCY_EXPONENTS, displayExponent, formatAmount } from './lib/money-format';

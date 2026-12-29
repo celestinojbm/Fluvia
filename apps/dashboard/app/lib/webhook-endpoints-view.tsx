@@ -25,7 +25,7 @@ function shortId(v: string): string {
   return v.length > 12 ? `${v.slice(0, 8)}…${v.slice(-4)}` : v;
 }
 function when(v: string | null): string {
-  return v ? v.replace('T', ' ').slice(0, 16) : '—';
+  return v ? `${v.replace('T', ' ').slice(0, 16)} UTC` : '—';
 }
 
 interface ActionResult {
@@ -94,7 +94,12 @@ export function WebhookEndpointsList({
         {endpoints.length === 0 ? (
           <p className="empty">{t.webhookEndpointsEmpty}</p>
         ) : (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="group"
+            aria-label="Tabla (desplazable con teclado)"
+          >
             <table>
               <caption className="sr-only">{t.webhookEndpointsTitle}</caption>
               <thead>
@@ -276,7 +281,7 @@ export function WebhookEndpointDetailView({
         <div>
           <h1 id="whep-detail-title">{t.webhookEndpointDetailTitle}</h1>
           <p className="org">
-            <a href={`/o/${orgId}/webhook-endpoints`}>{t.backToDashboard}</a> ·{' '}
+            <a href={`/o/${orgId}/webhook-endpoints`}>{t.backToList}</a> ·{' '}
             <span className={`badge badge-${endpoint.status}`}>{endpoint.status}</span> ·{' '}
             <a href={`/o/${orgId}/webhook-events`}>{t.viewRelatedEvents}</a>
           </p>
@@ -287,7 +292,12 @@ export function WebhookEndpointDetailView({
       </header>
 
       <section className="card">
-        <div className="table-wrap">
+        <div
+          className="table-wrap"
+          tabIndex={0}
+          role="group"
+          aria-label="Tabla (desplazable con teclado)"
+        >
           <table>
             <caption className="sr-only">{t.webhookEndpointDetailTitle}</caption>
             <tbody>
@@ -359,7 +369,9 @@ function EndpointActions({
     if (r.ok) {
       setDisabled(true);
       setPhase('idle');
-      setTimeout(() => window.location.reload(), 600);
+      setTimeout(() => {
+        if (typeof window !== 'undefined') window.location.reload();
+      }, 600);
       return;
     }
     if (needsStepUp(r) && !isRetryAfterStepUp) {

@@ -1,3 +1,5 @@
+import { LocalPrivateStorage, loadAssistantLimits } from '@fluvia/assistant';
+import { AssistantRetentionJob } from './assistant-retention.js';
 import { pino } from 'pino';
 import { loadConfig } from '@fluvia/config';
 import { createPool } from '@fluvia/db';
@@ -14,7 +16,10 @@ import {
   PaymentConfirmationService,
   PaymentIntentService,
   PayoutService,
+  RefundService,
   ResilientProvider,
+  SqlProviderOperationStore,
+  UncertainPaymentResolver,
   createMockInboxRegistration,
 } from '@fluvia/payments-core';
 import { AttemptsWatchdog } from './attempts-watchdog.js';
@@ -30,6 +35,8 @@ import { LedgerCheckpointer } from './ledger-checkpointer.js';
 import { LedgerChainAnchorer } from './ledger-chain-anchorer.js';
 import { createMetricsServer } from './metrics-server.js';
 import { TechnicalPurgeJob } from './purge.js';
+import { ProgramMaintenanceJob } from './program-maintenance.js';
+import { FluviaCardNetwork, FluviaRoutingProvider, createPersonalServices } from '@fluvia/personal';
 import { WorkerProcess } from './worker.js';
 import { createWorkerPools } from './pools.js';
 
@@ -224,6 +231,14 @@ const driftWatcher = new ProjectionDriftWatcher(workerPool, logger, {
 });
 // F1-09: purga de datos tecnicos. La politica (clases, retenciones, auditoria
 // atomica) vive en purge_technical_data() (0015); el job solo la invoca.
+// Asistente: retención de conversaciones y adjuntos (0055). Mismo directorio
+// de almacenamiento privado que la API (ASSISTANT_STORAGE_DIR).
+const assistantRetention = new AssistantRetentionJob(
+  workerPool,
+  new LocalPrivateStorage(process.env.ASSISTANT_STORAGE_DIR ?? '.data/assistant'),
+  loadAssistantLimits(process.env).retentionDays,
+  logger
+);
 const purgeJob = new TechnicalPurgeJob(workerUnboundedPool, logger, {
   onResult: (rows) => {
     purgeRunsTotal.inc();
@@ -236,7 +251,19 @@ const purgeJob = new TechnicalPurgeJob(workerUnboundedPool, logger, {
 // indeterminados del MockProvider por webhook firmado (fuente verificada).
 const paymentIntents = new PaymentIntentService(appPool);
 const inboxPosting = new PostingService(new LedgerService(appPool), appPool);
-const inboxProvider = new ResilientProvider(new MockPaymentProvider());
+// Jornada integral: el MockProvider registra sus decisiones (consultables) y,
+// con organización programa configurada, el enrutador manda los cobros `fcp_`
+// a la red Fluvia simulada — el mismo cableado que el API, para que las
+// resoluciones del worker consulten la fuente correcta.
+const personal = createPersonalServices({ app: appPool, auth: appPool });
+const simulatedProvider = new MockPaymentProvider(new SqlProviderOperationStore(appPool));
+const routedProvider = config.programTenantId
+  ? new FluviaRoutingProvider(
+      simulatedProvider,
+      new FluviaCardNetwork(config.programTenantId, personal.authorizations)
+    )
+  : simulatedProvider;
+const inboxProvider = new ResilientProvider(routedProvider);
 const confirmation = new PaymentConfirmationService(
   appPool,
   paymentIntents,
@@ -253,6 +280,13 @@ const payouts = new PayoutService(appPool, inboxPosting, inboxProvider);
 // idempotente por provider_ref) y las RESUELVE (dispute.won/lost) por fuente
 // verificada — jamas por asuncion (V4 §23).
 const disputes = new DisputeService(appPool, inboxPosting);
+const refunds = new RefundService(appPool, paymentIntents, inboxPosting, inboxProvider);
+const programMaintenance = new ProgramMaintenanceJob(
+  workerPool,
+  personal,
+  new UncertainPaymentResolver(appPool, routedProvider, confirmation, refunds),
+  logger
+);
 const inboxProcessor = new InboxProcessor(inboxPool, {
   logger,
   onStats: (stats) => {
@@ -265,7 +299,7 @@ const inboxProcessor = new InboxProcessor(inboxPool, {
 });
 inboxProcessor.register(
   MOCK_PROVIDER_NAME,
-  createMockInboxRegistration(confirmation, payouts, disputes)
+  createMockInboxRegistration(confirmation, payouts, disputes, refunds)
 );
 // F3-04: barrido submitting->indeterminate + salud de indeterminados. La
 // politica vive en sweep_payment_attempts() (0018); el job la invoca.
@@ -406,6 +440,7 @@ async function shutdown(signal: string): Promise<void> {
   relay.stop();
   driftWatcher.stop();
   purgeJob.stop();
+  assistantRetention.stop();
   inboxProcessor.stop();
   attemptsWatchdog.stop();
   checkoutWatchdog.stop();
@@ -418,6 +453,7 @@ async function shutdown(signal: string): Promise<void> {
   ledgerCheckpointer.stop();
   ledgerChainAnchorer.stop();
   webhookDeliverer.stop();
+  programMaintenance.stop();
   metricsServer.close();
   await worker.stop();
   await Promise.all([
@@ -456,6 +492,7 @@ worker
     }
     if (config.purge.enabled) {
       purgeJob.start(config.purge.intervalMs);
+      assistantRetention.start(config.purge.intervalMs);
       logger.info({ intervalMs: config.purge.intervalMs }, 'technical purge job started');
     } else {
       logger.info({}, 'technical purge job disabled by config (PURGE_ENABLED=false)');
@@ -555,14 +592,26 @@ worker
     } else {
       logger.info({}, 'ledger chain anchorer disabled by config (LEDGER_ANCHOR_ENABLED=false)');
     }
+    if (config.programMaintenance.enabled) {
+      programMaintenance.start(config.programMaintenance.intervalMs);
+      logger.info(
+        { intervalMs: config.programMaintenance.intervalMs },
+        'program maintenance started'
+      );
+    } else {
+      logger.info({}, 'program maintenance disabled by config (PROGRAM_MAINTENANCE_ENABLED=false)');
+    }
     if (config.webhookDelivery.enabled) {
       webhookDeliverer.start(config.webhookDelivery.intervalMs);
       logger.info({ intervalMs: config.webhookDelivery.intervalMs }, 'webhook deliverer started');
     } else {
       logger.info({}, 'webhook deliverer disabled by config (WEBHOOK_DELIVERY_ENABLED=false)');
     }
-    metricsServer.listen(config.workerMetricsPort, '0.0.0.0', () => {
-      logger.info({ port: config.workerMetricsPort }, 'worker metrics server listening');
+    metricsServer.listen(config.workerMetricsPort, config.workerMetricsHost, () => {
+      logger.info(
+        { host: config.workerMetricsHost, port: config.workerMetricsPort },
+        'worker metrics server listening'
+      );
     });
   })
   .catch((err: unknown) => {
