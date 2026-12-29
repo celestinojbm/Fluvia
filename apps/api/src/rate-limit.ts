@@ -17,6 +17,9 @@ import { RateLimitedError } from '@fluvia/auth';
  * control de abuso, no una invariante financiera (el lockout por cuenta y el
  * dinero viven en Postgres): una caida de Redis no debe tumbar el login. El
  * fallo queda visible (log de error por hit) para alertar la degradacion.
+ * Fallar abierto incluye no esperar: pasado `timeoutMs`, la peticion sigue. Sin
+ * ese plazo, un Redis caido retenia 5 s cada peticion con limite (el cliente
+ * encola las ordenes mientras intenta reconectar).
  */
 
 export interface RateRule {
@@ -100,21 +103,34 @@ export class RedisFixedWindowLimiter implements RateLimiter {
       prefix?: string;
       /** Observador de fallos del backend (el limiter FALLA ABIERTO). */
       onError?: (err: unknown) => void;
+      /** Lo maximo que se espera a Redis antes de dejar pasar (default 250 ms). */
+      timeoutMs?: number;
     } = {}
   ) {}
 
   async hit(key: string, rule: RateRule): Promise<number | null> {
+    const waitMs = this.options.timeoutMs ?? 250;
+    let timer: NodeJS.Timeout | undefined;
     try {
-      const ttlMs = (await this.client.eval(FIXED_WINDOW_LUA, {
+      const reply = this.client.eval(FIXED_WINDOW_LUA, {
         keys: [`${this.options.prefix ?? 'fluvia:rl'}:${key}`],
         arguments: [String(rule.windowMs), String(rule.max)],
-      })) as number;
+      });
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`rate limiter: redis sin respuesta en ${waitMs} ms`)),
+          waitMs
+        );
+      });
+      const ttlMs = await Promise.race([reply, deadline]);
       if (typeof ttlMs !== 'number' || ttlMs < 0) return null;
       return Math.max(1, Math.ceil(ttlMs / 1000));
     } catch (err) {
       // FAIL-OPEN: control de abuso, no invariante — pero jamas en silencio.
       this.options.onError?.(err);
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   }
 }
