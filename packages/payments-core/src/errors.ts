@@ -91,6 +91,14 @@ export function isSingleChargeViolation(err: unknown): boolean {
   return e?.code === '23505' && e.constraint === 'payment_intents_single_charge_uq';
 }
 
+/** El banco disputa un cobro que no es de ese comercio, moneda o proveedor. */
+export class DisputeChargeMismatchError extends PaymentsCoreError {
+  constructor() {
+    super('Disputed charge does not match a succeeded attempt of this merchant');
+    this.name = 'DisputeChargeMismatchError';
+  }
+}
+
 /** El link se deshabilitó con un checkout abierto: ese checkout ya no cobra (0085). */
 export class PaymentLinkInactiveError extends PaymentsCoreError {
   constructor() {

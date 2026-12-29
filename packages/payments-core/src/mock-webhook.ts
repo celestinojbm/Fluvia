@@ -54,6 +54,8 @@ const disputeOpenFields = {
   currency: z.string().regex(/^[A-Z]{3}$/),
   provider_ref: z.string().min(1).max(120),
   reason: z.string().min(1).max(120).optional(),
+  /** Cobro disputado, si el banco lo identifica. */
+  attempt_id: z.string().uuid().optional(),
 };
 const refundFields = {
   ...eventFields,
@@ -145,6 +147,7 @@ export function createMockInboxRegistration(
           reason: payload.reason,
           provider: MOCK_PROVIDER_NAME,
           providerRef: payload.provider_ref,
+          ...(payload.attempt_id ? { paymentAttemptId: payload.attempt_id } : {}),
         });
         return created
           ? { outcome: 'applied' }

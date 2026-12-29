@@ -4,10 +4,12 @@ import { buildEnvelope } from '@fluvia/events';
 import { InsufficientBalanceError, accountName, type PostingService } from '@fluvia/ledger';
 import { Money } from '@fluvia/money';
 import {
+  DisputeChargeMismatchError,
   DisputeNotFoundError,
   InsufficientDisputeBalanceError,
   InvalidStateTransitionError,
 } from './errors.js';
+import { recordProviderConflict } from './provider-conflict.js';
 import type { TxClient } from './service.js';
 
 /**
@@ -48,6 +50,8 @@ export interface DisputeDto {
   reason: string | null;
   provider: string;
   providerRef: string | null;
+  /** Cobro disputado, si el banco lo identificó. */
+  paymentIntentId: string | null;
   createdAt: string;
   updatedAt: string;
   resolvedAt: string | null;
@@ -63,13 +67,14 @@ interface DisputeRow {
   reason: string | null;
   provider: string;
   provider_ref: string | null;
+  payment_intent_id: string | null;
   created_at: Date;
   updated_at: Date;
   resolved_at: Date | null;
 }
 
 const DISPUTE_COLUMNS = `id, tenant_id, merchant_id, amount::text, currency, status,
-  reason, provider, provider_ref, created_at, updated_at, resolved_at`;
+  reason, provider, provider_ref, payment_intent_id, created_at, updated_at, resolved_at`;
 
 function toDto(r: DisputeRow): DisputeDto {
   return {
@@ -82,6 +87,7 @@ function toDto(r: DisputeRow): DisputeDto {
     reason: r.reason,
     provider: r.provider,
     providerRef: r.provider_ref,
+    paymentIntentId: r.payment_intent_id,
     createdAt: r.created_at.toISOString(),
     updatedAt: r.updated_at.toISOString(),
     resolvedAt: r.resolved_at?.toISOString() ?? null,
@@ -99,6 +105,8 @@ export interface OpenDisputeInput {
   provider?: string;
   /** Referencia del banco a la disputa o al cargo disputado. */
   providerRef?: string;
+  /** Intento cobrado que se disputa: lo retenido deja de poder devolverse. */
+  paymentAttemptId?: string;
 }
 
 export interface ResolveDisputeInput {
@@ -135,10 +143,14 @@ export class DisputeService {
         sourceId: disputeId,
         amount,
         onPosted: async (client) => {
+          const charge = input.paymentAttemptId
+            ? await this.lockCharge(client, input, input.paymentAttemptId)
+            : null;
           const res = await client.query<DisputeRow>(
             `INSERT INTO disputes
-               (id, tenant_id, merchant_id, amount, currency, reason, provider, provider_ref)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+               (id, tenant_id, merchant_id, amount, currency, reason, provider, provider_ref,
+                payment_intent_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              RETURNING ${DISPUTE_COLUMNS}`,
             [
               disputeId,
@@ -149,8 +161,23 @@ export class DisputeService {
               input.reason ?? null,
               input.provider ?? 'mock',
               input.providerRef ?? null,
+              charge?.intentId ?? null,
             ]
           );
+          if (charge && input.amount > charge.remaining) {
+            // El banco ya se llevó el dinero: la disputa se registra igual, pero
+            // el comprador lo cobraría dos veces y alguien tiene que verlo.
+            await recordProviderConflict(client, {
+              tenantId,
+              provider: input.provider ?? 'mock',
+              providerRef: input.providerRef ?? null,
+              subjectType: 'dispute',
+              subjectId: disputeId,
+              conflict: 'dispute_exceeds_charge',
+              amount: input.amount.toString(),
+              currency: input.currency,
+            });
+          }
           await this.emit(client, toDto(res.rows[0]!), 'open');
         },
       });
@@ -192,6 +219,30 @@ export class DisputeService {
       if (raced) return { dispute: raced, created: false };
       throw err;
     }
+  }
+
+  /** Bloquea el cobro disputado y calcula lo que aún no se devolvió por otra vía. */
+  private async lockCharge(
+    c: TxClient,
+    input: OpenDisputeInput,
+    attemptId: string
+  ): Promise<{ intentId: string; remaining: bigint }> {
+    const res = await c.query<{ id: string; remaining: string }>(
+      `SELECT i.id,
+              (i.amount_captured - i.amount_refunded
+                - COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_intent_id = i.id
+                             AND r.status IN ('created', 'processing', 'indeterminate')), 0)
+                - COALESCE((SELECT SUM(d.amount) FROM disputes d WHERE d.payment_intent_id = i.id
+                             AND d.status IN ('open', 'under_review', 'lost')), 0))::text AS remaining
+         FROM payment_attempts a JOIN payment_intents i ON i.id = a.intent_id
+        WHERE a.id = $1 AND a.status = 'succeeded' AND a.provider = $2
+          AND i.merchant_id = $3 AND i.currency = $4
+        FOR UPDATE OF i`,
+      [attemptId, input.provider ?? 'mock', input.merchantId, input.currency]
+    );
+    const row = res.rows[0];
+    if (!row) throw new DisputeChargeMismatchError();
+    return { intentId: row.id, remaining: BigInt(row.remaining) };
   }
 
   private async findByProviderRef(
@@ -244,14 +295,36 @@ export class DisputeService {
     input: ResolveDisputeInput
   ): Promise<'applied' | 'ignored_out_of_order' | 'ignored'> {
     const cur = await withTenantTransaction(this.appPool, tenantId, (c) =>
-      c.query<{ status: string; amount: string; currency: string; merchant_id: string }>(
-        `SELECT status, amount::text, currency, merchant_id FROM disputes WHERE id = $1`,
+      c.query<{
+        status: string;
+        amount: string;
+        currency: string;
+        merchant_id: string;
+        provider: string;
+      }>(
+        `SELECT status, amount::text, currency, merchant_id, provider FROM disputes WHERE id = $1`,
         [input.disputeId]
       )
     );
     const row = cur.rows[0];
     if (!row) return 'ignored';
-    if (row.status === 'won' || row.status === 'lost') return 'ignored_out_of_order';
+    if (row.status === 'won' || row.status === 'lost') {
+      if (row.status !== input.outcome) {
+        await withTenantTransaction(this.appPool, tenantId, (c) =>
+          recordProviderConflict(c, {
+            tenantId,
+            provider: row.provider,
+            providerRef: input.providerRef ?? null,
+            subjectType: 'dispute',
+            subjectId: input.disputeId,
+            conflict: `${row.status}_then_${input.outcome}`,
+            amount: row.amount,
+            currency: row.currency,
+          })
+        );
+      }
+      return 'ignored_out_of_order';
+    }
     const amount = Money.of(row.amount, row.currency.trim());
     if (input.outcome === 'won') {
       await this.recordWon(tenantId, input.disputeId, row.merchant_id, amount, input.providerRef);
@@ -360,7 +433,9 @@ export class DisputeService {
        SET status = $2,
            updated_at = now(),
            resolved_at = CASE WHEN $2 IN ('won', 'lost') THEN now() ELSE resolved_at END,
-           provider_ref = COALESCE($3, provider_ref)
+           -- La referencia de apertura es la clave que impide abrirla dos veces
+           -- (0037): la del desenlace solo rellena si no había ninguna.
+           provider_ref = COALESCE(provider_ref, $3)
        WHERE id = $1
        RETURNING ${DISPUTE_COLUMNS}`,
       [disputeId, to, opts.providerRef ?? null]

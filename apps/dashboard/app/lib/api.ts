@@ -238,7 +238,10 @@ export interface OperationalCase {
   case_type: string;
   severity: CaseSeverity;
   status: CaseStatus;
-  reconciliation_entry_id: string;
+  reconciliation_entry_id: string | null;
+  /** Solo en `provider_conflict`: el recurso que el proveedor contradice. */
+  subject_type?: 'payment_attempt' | 'refund' | 'payout' | 'dispute' | null;
+  subject_id?: string | null;
   report_id: string | null;
   provider: string | null;
   provider_ref: string | null;

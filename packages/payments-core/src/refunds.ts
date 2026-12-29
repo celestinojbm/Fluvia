@@ -9,6 +9,7 @@ import {
   RefundNotFoundError,
   isRefundExceedsRemaining,
 } from './errors.js';
+import { recordProviderConflict } from './provider-conflict.js';
 import type { PaymentProvider } from './provider.js';
 import { CircuitOpenError } from './resilience.js';
 import type { PaymentIntentService, TxClient } from './service.js';
@@ -152,7 +153,8 @@ export class RefundService {
       throw new InvalidStateTransitionError(intent.status, 'refunded');
     }
 
-    // Remanente REAL bajo el lock del intent: capturado − aplicado − VIVOS.
+    // Remanente REAL bajo el lock del intent: capturado − aplicado − VIVOS −
+    // DISPUTADO (el banco lo retiene o ya se lo llevó, 0086).
     // created/processing/indeterminate reservan cupo; failed/canceled lo
     // devuelven. `indeterminate` CUENTA: el proveedor pudo haberlo ejecutado y
     // su reserva contable sigue retenida — liberar su cupo permitiría una
@@ -163,10 +165,16 @@ export class RefundService {
        WHERE payment_intent_id = $1 AND status = ANY($2::text[])`,
       [input.paymentIntentId, LIVE_REFUND_STATUSES]
     );
+    const disputed = await c.query<{ total: string }>(
+      `SELECT COALESCE(SUM(amount), 0)::text AS total FROM disputes
+       WHERE payment_intent_id = $1 AND status IN ('open', 'under_review', 'lost')`,
+      [input.paymentIntentId]
+    );
     const remaining =
       BigInt(intent.amount_captured) -
       BigInt(intent.amount_refunded) -
-      BigInt(inFlight.rows[0]!.total);
+      BigInt(inFlight.rows[0]!.total) -
+      BigInt(disputed.rows[0]!.total);
     const requested = input.amount ?? (remaining > 0n ? remaining : 0n);
     if (requested <= 0n || requested > remaining) {
       throw new RefundAmountExceedsRemainingError(requested.toString(), remaining.toString());
@@ -375,6 +383,20 @@ export class RefundService {
     const row = cur.rows[0];
     if (!row) return 'ignored';
     if (row.status === 'succeeded' || row.status === 'failed' || row.status === 'canceled') {
+      if ((row.status === 'succeeded') !== (input.result === 'succeeded')) {
+        await withTenantTransaction(this.appPool, tenantId, (c) =>
+          recordProviderConflict(c, {
+            tenantId,
+            provider: this.provider.name,
+            providerRef: input.providerRef ?? null,
+            subjectType: 'refund',
+            subjectId: input.refundId,
+            conflict: `${row.status}_then_${input.result}`,
+            amount: row.amount,
+            currency: row.currency,
+          })
+        );
+      }
       return 'ignored_out_of_order';
     }
     if (row.status !== 'processing' && row.status !== 'indeterminate') {

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestContext, type TestContext } from '@fluvia/db/testing';
 import {
   ReconciliationService,
+  SettlementLineConflictError,
   ReportAlreadyReconciledError,
   SettlementReportNotFoundError,
 } from '../src/index.js';
@@ -205,6 +206,31 @@ describe('conciliación', () => {
     await expect(insert('currency_mismatch', 100, null)).rejects.toMatchObject(violation);
     await expect(insert('currency_mismatch', null, 'USD')).rejects.toMatchObject(violation);
     await expect(insert('matched', 100, 'USD')).rejects.toMatchObject(violation);
+  });
+
+  it('rechaza una línea repetida con otro importe, comisión o fecha, sin guardar nada', async () => {
+    const report = await service.createReport(org, {
+      provider: 'mock',
+      currency: 'COP',
+      periodStart: PERIOD_START,
+      periodEnd: PERIOD_END,
+    });
+    const line = { providerRef: 'dup_1', amount: 1_000n, fee: 20n, settledAt: IN_PERIOD };
+    expect(await service.addLines(org, report.id, [line])).toBe(1);
+    expect(await service.addLines(org, report.id, [line])).toBe(0);
+    for (const other of [
+      { ...line, amount: 900n },
+      { ...line, fee: 30n },
+      { ...line, settledAt: new Date(+IN_PERIOD + 1) },
+    ]) {
+      await expect(
+        service.addLines(org, report.id, [
+          { providerRef: 'dup_2', amount: 5n, settledAt: IN_PERIOD },
+          other,
+        ])
+      ).rejects.toBeInstanceOf(SettlementLineConflictError);
+    }
+    expect(await service.addLines(org, report.id, [{ ...line, providerRef: 'dup_2' }])).toBe(1);
   });
 
   it('addLines is idempotent per (report, provider_ref)', async () => {

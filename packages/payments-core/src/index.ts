@@ -25,6 +25,7 @@ export {
   CheckoutSessionInvalidCustomerError,
   CheckoutSessionInvalidRedirectUrlError,
   CheckoutSessionNotFoundError,
+  DisputeChargeMismatchError,
   DisputeNotFoundError,
   InsufficientDisputeBalanceError,
   InsufficientPayoutBalanceError,

@@ -82,6 +82,27 @@ afterAll(async () => {
   await Promise.all([workerPool.end(), appPool.end(), adminPool.end()]);
 });
 
+/** Deja pasar el tiempo sobre un reporte y sus líneas. */
+async function age(reportId: string, by: string): Promise<void> {
+  const c = await adminPool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query(`SET LOCAL session_replication_role = replica`);
+    for (const [table, key] of [
+      ['settlement_reports', 'id'],
+      ['settlement_lines', 'report_id'],
+    ]) {
+      await c.query(
+        `UPDATE ${table} SET created_at = created_at - $2::interval WHERE ${key} = $1`,
+        [reportId, by]
+      );
+    }
+    await c.query('COMMIT');
+  } finally {
+    c.release();
+  }
+}
+
 describe('ReconciliationWatchdog (F4-02)', () => {
   it('runOnce returns non-negative integer counts', async () => {
     const wd = new ReconciliationWatchdog(workerPool);
@@ -112,6 +133,7 @@ describe('ReconciliationWatchdog (F4-02)', () => {
       { providerRef: 'rw_only_provider', amount: 15_000n, settledAt: CLOSED_IN },
     ]);
 
+    await age(report.id, '20 minutes');
     await new ReconciliationWatchdog(workerPool).runOnce();
 
     // El reporte quedó conciliado por el barrido (no lo tocamos a mano).
@@ -159,6 +181,7 @@ describe('ReconciliationWatchdog (F4-02)', () => {
           settledAt: CLOSED_IN,
         }))
       );
+      await age(report.id, '20 minutes');
       const metrics =
         how === 'sweep'
           ? await new ReconciliationWatchdog(workerPool).runOnce()
@@ -210,6 +233,7 @@ describe('ReconciliationWatchdog (F4-02)', () => {
       refs.map((providerRef) => ({ providerRef, amount: 100n, settledAt: CLOSED_IN }))
     );
 
+    await age(report.id, '20 minutes');
     await new ReconciliationWatchdog(workerPool).runOnce();
 
     const entries = await service.listEntries(org, report.id, { limit: 500 });
@@ -266,6 +290,7 @@ describe('ReconciliationWatchdog (F4-02)', () => {
       { providerRef: 'rw_idem', amount: 7_000n, settledAt: CLOSED_IN },
     ]);
 
+    await age(report.id, '20 minutes');
     await new ReconciliationWatchdog(workerPool).runOnce();
     const first = await service.listEntries(org, report.id, { limit: 500 });
     // Segundo barrido: el reporte ya no está `open`, no re-concilia (guard status).
@@ -275,6 +300,55 @@ describe('ReconciliationWatchdog (F4-02)', () => {
     expect(first).toHaveLength(1);
     expect(second).toHaveLength(1);
     expect((await service.getReport(org, report.id)).status).toBe('reconciled');
+  });
+
+  it('no cierra un reporte recién creado antes de que lleguen sus líneas', async () => {
+    const org = await newTenant('RW-LATE');
+    const merchant = await newMerchant(org);
+    await seedSucceededAttempt(org, merchant, 'rw_late_1', 7_000, CLOSED_IN);
+    await seedSucceededAttempt(org, merchant, 'rw_late_2', 8_000, CLOSED_IN);
+    const report = await service.createReport(org, {
+      provider: 'mock',
+      currency: 'COP',
+      periodStart: CLOSED_START,
+      periodEnd: CLOSED_END,
+    });
+    const wd = new ReconciliationWatchdog(workerPool);
+    // Creado hace una hora y sin líneas: el archivo puede estar en camino.
+    await age(report.id, '1 hour');
+    await wd.runOnce();
+    await service.addLines(org, report.id, [
+      { providerRef: 'rw_late_1', amount: 7_000n, settledAt: CLOSED_IN },
+    ]);
+    // Entre dos lotes del mismo archivo tampoco se cierra.
+    await wd.runOnce();
+    await service.addLines(org, report.id, [
+      { providerRef: 'rw_late_2', amount: 8_000n, settledAt: CLOSED_IN },
+    ]);
+    await age(report.id, '20 minutes');
+    await wd.runOnce();
+    expect(await service.getSummary(org, report.id)).toEqual({
+      matched: 2,
+      amount_mismatch: 0,
+      currency_mismatch: 0,
+      missing_in_ledger: 0,
+      missing_at_provider: 0,
+    });
+  });
+
+  it('un día sin líneas cierra el reporte y señala lo que falta en el proveedor', async () => {
+    const org = await newTenant('RW-NONE');
+    const merchant = await newMerchant(org);
+    await seedSucceededAttempt(org, merchant, 'rw_none', 7_000, CLOSED_IN);
+    const report = await service.createReport(org, {
+      provider: 'mock',
+      currency: 'COP',
+      periodStart: CLOSED_START,
+      periodEnd: CLOSED_END,
+    });
+    await age(report.id, '25 hours');
+    await new ReconciliationWatchdog(workerPool).runOnce();
+    expect((await service.getSummary(org, report.id)).missing_at_provider).toBe(1);
   });
 
   it('discrepancyCount sums the non-matched classes', () => {

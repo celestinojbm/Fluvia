@@ -2,6 +2,7 @@ import { insertAuditEvent, type AuditContext } from '@fluvia/audit';
 import { withTenantTransaction, type Pool, type PoolClient } from '@fluvia/db';
 import type { PostingService } from '@fluvia/ledger';
 import { Money } from '@fluvia/money';
+import { InvalidCaseTransitionError } from './cases.js';
 
 /**
  * Ajuste monetario de un caso con four-eyes (F4-03b). Cierra el §30: "todo
@@ -266,8 +267,9 @@ export class CaseAdjustmentService {
            WHERE id = $1`,
           [adjustmentId, approverId, posted.transactionId]
         );
-        // El caso queda resuelto por el ajuste (referencia al asiento).
-        await client.query(
+        // El caso queda resuelto por el ajuste (referencia al asiento). Si
+        // alguien lo resolvió por otra vía, el asiento sobra: se deshace todo.
+        const closed = await client.query(
           `UPDATE operational_cases
            SET status = 'resolved', resolved_at = now(),
                resolution = $2, resolved_by_user_id = $3, version = version + 1
@@ -278,6 +280,7 @@ export class CaseAdjustmentService {
             approverId,
           ]
         );
+        if (!closed.rowCount) throw new InvalidCaseTransitionError('resolved', 'be adjusted');
         await insertAuditEvent(client, {
           action: 'operational_case.adjustment_applied',
           tenantId,

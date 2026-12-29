@@ -52,6 +52,8 @@ export function publicCase(c: OperationalCaseDto) {
     severity: c.severity,
     status: c.status,
     reconciliation_entry_id: c.reconciliationEntryId,
+    subject_type: c.subjectType,
+    subject_id: c.subjectId,
     report_id: c.reportId,
     provider: c.provider,
     provider_ref: c.providerRef,

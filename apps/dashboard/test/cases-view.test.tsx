@@ -57,6 +57,29 @@ const detail = (over: Partial<OperationalCaseDetail> = {}): OperationalCaseDetai
   ...over,
 });
 
+describe('casos en palabras', () => {
+  it('una contradicción del proveedor dice qué recurso y qué cambió', () => {
+    const conflict: OperationalCase = {
+      ...CASE,
+      case_type: 'provider_conflict',
+      reconciliation_entry_id: null,
+      discrepancy_status: 'paid_then_failed',
+      subject_type: 'payout',
+      subject_id: 'po-1',
+    };
+    render(<CasesList cases={[conflict, CASE]} orgId="o1" locale="es" signOutHref="/logout" />);
+    expect(screen.getByText('El proveedor contradice lo registrado')).toBeInTheDocument();
+    expect(screen.getByText('Diferencia de conciliación')).toBeInTheDocument();
+    render(
+      <CaseDetail kase={detail(conflict)} orgId="o1" locale="es" canManage signOutHref="/logout" />
+    );
+    expect(
+      screen.getByText('Registrado: pagado. El proveedor informa después: fallido')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Pago al banco').nextElementSibling?.textContent).toBe('po-1');
+  });
+});
+
 describe('CasesList', () => {
   it('lists cases linking to detail, shows filters and the empty state', () => {
     const { rerender } = render(

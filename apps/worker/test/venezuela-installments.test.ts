@@ -454,6 +454,20 @@ describe('conciliación por moneda de cobros con liquidación pactada', () => {
       await recon.reconcile(org, ves.id);
       await recon.reconcile(org, dolares.id);
     } else {
+      // El barrido espera a que el archivo del proveedor deje de crecer.
+      const c = await ctx.admin.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query(`SET LOCAL session_replication_role = replica`);
+        await c.query(
+          `UPDATE settlement_lines SET created_at = created_at - interval '20 minutes'
+            WHERE tenant_id = $1`,
+          [org]
+        );
+        await c.query('COMMIT');
+      } finally {
+        c.release();
+      }
       await ctx.admin.query(`SELECT * FROM sweep_settlement_reports()`);
     }
 
