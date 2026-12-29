@@ -1,3 +1,4 @@
+import { currencyLabel } from './fx';
 import { MESSAGES, type Locale } from '../messages';
 import type { Merchant } from './api';
 
@@ -86,7 +87,12 @@ export function MerchantsList({
         ) : merchants.length === 0 ? (
           <p className="empty">{t.merchantsNoMatch}</p>
         ) : (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="group"
+            aria-label="Tabla (desplazable con teclado)"
+          >
             <table>
               <caption className="sr-only">{t.merchantsTitle}</caption>
               <thead>
@@ -107,7 +113,7 @@ export function MerchantsList({
                       <code>{shortId(m.id)}</code>
                     </td>
                     <td>{m.country}</td>
-                    <td>{m.defaultCurrency}</td>
+                    <td>{currencyLabel(m.defaultCurrency)}</td>
                     <td>
                       <StatusBadge status={m.status} locale={locale} />
                     </td>

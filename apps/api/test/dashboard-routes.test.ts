@@ -733,6 +733,267 @@ describe('crear payment link por sesión (F6.5A-bis G2, reconciliation:manage)',
   });
 });
 
+// ── POS: venta de cobro único (0046) ─────────────────────────────────────────
+
+describe('venta POS de cobro único por sesión (single_charge + lectura de venta)', () => {
+  async function createSale(headers: Record<string, string>, key = `pos-${randomUUID()}`) {
+    const payload = { merchant_id: merchantA, amount: 7_000, currency: 'COP', single_charge: true };
+    return app.inject({
+      method: 'POST',
+      url: `/v1/organizations/${orgA}/payment_links`,
+      headers: { ...headers, 'idempotency-key': key },
+      payload,
+    });
+  }
+  const openCheckout = async (linkId: string) =>
+    (await app.inject({ method: 'POST', url: `/v1/payment_links/${linkId}/sessions` })).json() as {
+      checkout_session_id: string;
+      client_secret: string;
+    };
+  const confirm = (s: { checkout_session_id: string; client_secret: string }) =>
+    app.inject({
+      method: 'POST',
+      url: `/v1/checkout_sessions/${s.checkout_session_id}/confirm`,
+      headers: { 'x-checkout-client-secret': s.client_secret },
+      payload: { payment_method_token: 'tok_approve' },
+    });
+
+  it('crea la venta de forma idempotente con la política; el plano de API key no la acepta', async () => {
+    const owner = await sessionUser('owner', orgA);
+    const key = `pos-${randomUUID()}`;
+    const first = await createSale(owner.headers, key);
+    expect(first.statusCode).toBe(201);
+    expect(first.json().single_charge).toBe(true);
+    const replay = await createSale(owner.headers, key);
+    expect(replay.json().id).toBe(first.json().id);
+    expect(replay.headers['idempotency-replayed']).toBe('true');
+    // Misma key con otra política = otro request ⇒ conflicto, no una venta nueva.
+    const other = await app.inject({
+      method: 'POST',
+      url: `/v1/organizations/${orgA}/payment_links`,
+      headers: { ...owner.headers, 'idempotency-key': key },
+      payload: { merchant_id: merchantA, amount: 7_000, currency: 'COP', single_charge: false },
+    });
+    expect(other.statusCode).toBeGreaterThanOrEqual(400);
+    expect(other.statusCode).toBeLessThan(500);
+
+    const viaKey = await app.inject({
+      method: 'POST',
+      url: '/v1/payment_links',
+      headers: { ...apiAuth(keyA), 'idempotency-key': `key-${randomUUID()}` },
+      payload: { merchant_id: merchantA, amount: 7_000, currency: 'COP', single_charge: true },
+    });
+    expect(viaKey.statusCode).toBe(400);
+  });
+
+  it('dos checkouts de la venta: uno cobra, el otro 409 sale_already_charged; la venta lo refleja', async () => {
+    const owner = await sessionUser('owner', orgA);
+    const link = (await createSale(owner.headers)).json() as { id: string };
+    const a = await openCheckout(link.id);
+    const b = await openCheckout(link.id);
+    const [ra, rb] = await Promise.all([confirm(a), confirm(b)]);
+    const codes = [ra.statusCode, rb.statusCode].sort();
+    expect(codes).toEqual([200, 409]);
+    const loser = ra.statusCode === 409 ? ra : rb;
+    expect(loser.json().error.code).toBe('sale_already_charged');
+    const loserSession = ra.statusCode === 409 ? a : b;
+    const status = await app.inject({
+      method: 'GET',
+      url: `/v1/checkout_sessions/${loserSession.checkout_session_id}/status`,
+      headers: { 'x-checkout-client-secret': loserSession.client_secret },
+    });
+    expect(status.json().sale_closed).toBe(true);
+
+    // Tras cobrar, abrir otro checkout de la venta es 409.
+    const again = await app.inject({
+      method: 'POST',
+      url: `/v1/payment_links/${link.id}/sessions`,
+    });
+    expect(again.statusCode).toBe(409);
+
+    const analyst = await sessionUser('analyst', orgA);
+    const sale = await app.inject({
+      method: 'GET',
+      url: `/v1/organizations/${orgA}/payment_links/${link.id}/sale`,
+      headers: analyst.headers,
+    });
+    expect(sale.statusCode).toBe(200);
+    const body = sale.json();
+    expect(body).toMatchObject({
+      object: 'payment_link_sale',
+      charge: 'charged',
+      succeeded_count: 1,
+      history: 'complete',
+    });
+    expect(body.payment_link.single_charge).toBe(true);
+    expect(body.checkouts).toHaveLength(2);
+    const ids = (body.checkouts as Array<{ checkout_session: { id: string } }>).map(
+      (c) => c.checkout_session.id
+    );
+    expect(ids.sort()).toEqual([a.checkout_session_id, b.checkout_session_id].sort());
+    // El intent expone su venta (para seguir desde el historial).
+    const pi = await app.inject({
+      method: 'GET',
+      url: `/v1/organizations/${orgA}/payment_intents/${body.charge_payment_intent_id}`,
+      headers: analyst.headers,
+    });
+    expect(pi.json().payment_link_id).toBe(link.id);
+  });
+
+  it('devolver una venta POS cobrada (parcial y total) NO la reabre: sigue cobrada y sin otro checkout', async () => {
+    const owner = await sessionUser('owner', orgA);
+    // Comercio FRESCO: su disponible es 0 exacto (otros tests liberan fondos a merchantA).
+    const merchant = await createMerchant(orgA);
+    const link = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/organizations/${orgA}/payment_links`,
+        headers: { ...owner.headers, 'idempotency-key': `pos-${randomUUID()}` },
+        payload: { merchant_id: merchant, amount: 7_000, currency: 'COP', single_charge: true },
+      })
+    ).json() as { id: string };
+    const a = await openCheckout(link.id);
+    expect((await confirm(a)).statusCode).toBe(200);
+    const saleOf = async () =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/v1/organizations/${orgA}/payment_links/${link.id}/sale`,
+          headers: owner.headers,
+        })
+      ).json() as { charge: string; charge_payment_intent_id: string; succeeded_count: number };
+    const intentId = (await saleOf()).charge_payment_intent_id;
+    const refundOnce = (amount: number, key = `pos-refund-${randomUUID()}`) =>
+      app.inject({
+        method: 'POST',
+        url: `/v1/organizations/${orgA}/refunds`,
+        headers: { ...owner.headers, 'idempotency-key': key },
+        payload: { payment_intent_id: intentId, amount, reason: 'pos return' },
+      });
+
+    const readRefunds = async () =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/v1/organizations/${orgA}/refunds?payment_intent_id=${intentId}&limit=100`,
+          headers: owner.headers,
+        })
+      ).json().data as Array<{
+        id: string;
+        status: string;
+        amount: number;
+        failure_code: string | null;
+      }>;
+
+    // Sin fondos liberados al disponible del comercio, la devolución se CANCELA
+    // antes de tocar al proveedor (desenlace conocido: nada se devolvió) y el
+    // cupo vuelve íntegro. Es lo que ve el cajero en un comercio recién cobrado.
+    const noFunds = await refundOnce(7_000);
+    expect(noFunds.statusCode).toBe(201);
+    const [canceled] = await readRefunds();
+    expect(canceled).toMatchObject({
+      status: 'canceled',
+      failure_code: 'insufficient_merchant_balance',
+    });
+    // Liberación de la liquidación al disponible (lo que hace el seed de demo):
+    // se libera lo PENDIENTE (neto de comisiones). La devolución debita el
+    // importe bruto del disponible del comercio.
+    const chart = await posting.ensureChart(orgA, merchant, 'COP');
+    const ledger = new LedgerService(appPool);
+    const releasePending = async (sourceId: string) => {
+      const pending = (await ledger.getBalance(orgA, chart['merchant.pending'])).available;
+      await posting.releaseSettlement({
+        tenantId: orgA,
+        merchantId: merchant,
+        idempotencyKey: `settle:${sourceId}`,
+        sourceType: 'settlement',
+        sourceId,
+        amount: Money.of(pending, 'COP'),
+      });
+    };
+    await releasePending(intentId);
+
+    // Parcial: la fase 2 corre con el MockProvider dentro del request.
+    const partial = await refundOnce(3_000);
+    expect(partial.statusCode).toBe(201);
+    const afterPartial = (await readRefunds()).filter((r) => r.status !== 'canceled');
+    expect(afterPartial).toHaveLength(1);
+    expect(afterPartial[0]!.status).toBe('succeeded');
+    const pi = async () =>
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/v1/organizations/${orgA}/payment_intents/${intentId}`,
+          headers: owner.headers,
+        })
+      ).json() as { status: string; amount_captured: number; amount_refunded: number };
+    expect(await pi()).toMatchObject({
+      status: 'partially_refunded',
+      amount_captured: 7_000,
+      amount_refunded: 3_000,
+    });
+    // Más de lo que queda ⇒ 422 sin crear nada.
+    const over = await refundOnce(4_001);
+    expect(over.statusCode).toBe(422);
+    expect(over.json().error.code).toBe('refund_amount_exceeds_remaining');
+    // Otra venta del comercio aporta disponible para devolver el resto bruto.
+    const other = (
+      await app.inject({
+        method: 'POST',
+        url: `/v1/organizations/${orgA}/payment_links`,
+        headers: { ...owner.headers, 'idempotency-key': `pos-${randomUUID()}` },
+        payload: { merchant_id: merchant, amount: 7_000, currency: 'COP', single_charge: true },
+      })
+    ).json() as { id: string };
+    expect((await confirm(await openCheckout(other.id))).statusCode).toBe(200);
+    await releasePending(`other:${other.id}`);
+    // El resto, con la MISMA key dos veces (reintento del POS) ⇒ un solo refund.
+    const key = `pos-refund-${randomUUID()}`;
+    const rest = await refundOnce(4_000, key);
+    const replay = await refundOnce(4_000, key);
+    expect(replay.json().id).toBe(rest.json().id);
+    expect(replay.headers['idempotency-replayed']).toBe('true');
+    expect((await readRefunds()).filter((r) => r.status === 'succeeded')).toHaveLength(2);
+    expect(await pi()).toMatchObject({ status: 'refunded', amount_refunded: 7_000 });
+
+    // Invariante #58: la venta sigue cobrada una vez y no admite otro checkout.
+    expect(await saleOf()).toMatchObject({ charge: 'charged', succeeded_count: 1 });
+    const again = await app.inject({
+      method: 'POST',
+      url: `/v1/payment_links/${link.id}/sessions`,
+    });
+    expect(again.statusCode).toBe(409);
+    // Un analista (payments:read) lee las devoluciones pero no puede crearlas.
+    const analyst = await sessionUser('analyst', orgA);
+    const denied = await app.inject({
+      method: 'POST',
+      url: `/v1/organizations/${orgA}/refunds`,
+      headers: { ...analyst.headers, 'idempotency-key': `pos-refund-${randomUUID()}` },
+      payload: { payment_intent_id: intentId, amount: 1 },
+    });
+    expect(denied.statusCode).toBe(403);
+  });
+
+  it('la lectura de venta es por org: otra org ⇒ 404; sin sesión ⇒ 401', async () => {
+    const owner = await sessionUser('owner', orgA);
+    const link = (await createSale(owner.headers)).json() as { id: string };
+    const outsider = await sessionUser('owner', orgB);
+    for (const org of [orgA, orgB]) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/v1/organizations/${org}/payment_links/${link.id}/sale`,
+        headers: outsider.headers,
+      });
+      expect(res.statusCode, org).toBe(404);
+    }
+    const anon = await app.inject({
+      method: 'GET',
+      url: `/v1/organizations/${orgA}/payment_links/${link.id}/sale`,
+    });
+    expect(anon.statusCode).toBe(401);
+  });
+});
+
 // ── F6.5B1 — webhook endpoints por sesión (webhooks:manage) ───────────────────
 
 describe('gestión de webhook endpoints por sesión (F6.5B1)', () => {

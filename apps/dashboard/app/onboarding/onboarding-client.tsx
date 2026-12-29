@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { FluviaLogo } from '../lib/brand';
 import { CSRF_HEADER, CSRF_HEADER_VALUE } from '../lib/csrf-header';
 import { STATE_AFFILIATION_OPTIONS, type StateAffiliationOption } from '../lib/state-affiliation';
 import { MESSAGES, type Locale } from '../messages';
@@ -26,7 +27,19 @@ import type { InitialMerchant, InitialOrganization } from './resolve';
 
 // Espejo de CURRENCY_CODES de @fluvia/money (el dashboard no depende del
 // paquete; el API valida la lista real y rechaza monedas ajenas).
-const CURRENCY_OPTIONS = ['COP', 'USD', 'EUR', 'GBP', 'MXN', 'BRL', 'ARS', 'PEN', 'CLP', 'JPY'];
+const CURRENCY_OPTIONS = [
+  'COP',
+  'USD',
+  'VES',
+  'EUR',
+  'GBP',
+  'MXN',
+  'BRL',
+  'ARS',
+  'PEN',
+  'CLP',
+  'JPY',
+];
 
 type Step = 'org' | 'merchant';
 type Phase = 'idle' | 'submitting' | 'success';
@@ -194,9 +207,12 @@ export function OnboardingWizard({
   // arbitraria, sin formulario; solo la explicacion y el enlace al panel.
   if (onboardingNotApplicable) {
     return (
-      <main className="auth" aria-labelledby="onboarding-title">
+      <main className="auth onb" aria-labelledby="onboarding-title">
+        <p className="auth-brand">
+          <FluviaLogo height={26} />
+        </p>
         <h1 id="onboarding-title">{t.onboardingTitle}</h1>
-        <p className="notice">{t.onboardingNotApplicableBody}</p>
+        <p className="onb-intro">{t.onboardingNotApplicableBody}</p>
         <p className="notice">{t.sandboxNotice}</p>
         <p>
           <a href={dashboardHref}>{t.goToDashboard}</a>
@@ -206,10 +222,20 @@ export function OnboardingWizard({
   }
 
   return (
-    <main className="auth" aria-labelledby="onboarding-title">
+    <main className="auth onb" aria-labelledby="onboarding-title">
+      <p className="auth-brand">
+        <FluviaLogo height={26} />
+      </p>
+      <ol className="onb-steps" aria-hidden="true">
+        <li data-state={step === 'org' ? 'current' : 'done'}>
+          <span>1</span> Organización
+        </li>
+        <li data-state={step === 'merchant' ? 'current' : 'todo'}>
+          <span>2</span> Comercio
+        </li>
+      </ol>
       <h1 id="onboarding-title">{t.onboardingTitle}</h1>
-      <p className="notice">{t.onboardingIntro}</p>
-      <p className="notice">{t.sandboxNotice}</p>
+      <p className="onb-intro">{t.onboardingIntro}</p>
 
       {step === 'org' && (
         <form onSubmit={submitOrg} aria-labelledby="onboarding-step-org">
@@ -381,6 +407,7 @@ export function OnboardingWizard({
           </button>
         </form>
       )}
+      <p className="notice onb-foot">{t.sandboxNotice}</p>
     </main>
   );
 }

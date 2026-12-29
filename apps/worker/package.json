@@ -16,6 +16,7 @@
     "start": "tsx src/main.ts"
   },
   "dependencies": {
+    "@fluvia/assistant": "workspace:*",
     "@fluvia/config": "workspace:*",
     "@fluvia/db": "workspace:*",
     "@fluvia/inbox": "workspace:*",
@@ -23,6 +24,7 @@
     "@fluvia/observability": "workspace:*",
     "@fluvia/outbox": "workspace:*",
     "@fluvia/payments-core": "workspace:*",
+    "@fluvia/personal": "workspace:*",
     "@fluvia/webhooks": "workspace:*",
     "pino": "^9.5.0"
   },

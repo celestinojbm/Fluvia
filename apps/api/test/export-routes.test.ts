@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { loadConfig } from '@fluvia/config';
 import { createPool, type Pool } from '@fluvia/db';
 import { AuthService } from '@fluvia/auth';
-import { ApiKeyService, IdentityService, ROLES } from '@fluvia/identity';
+import { ApiKeyService, hasPermission, IdentityService, ROLES } from '@fluvia/identity';
 import { buildApp } from '../src/app.js';
 import { EXPORT_MAX_ROWS } from '../src/routes/exports.js';
 
@@ -346,11 +346,14 @@ describe('aislamiento, RBAC y sesión', () => {
     expect(await audits(orgB)).toHaveLength(before);
   });
 
-  it('every role with payments:read can export (same reach as the views)', async () => {
+  it('only roles with payments:read can export (same reach as the views)', async () => {
+    // `staff` (mesero, cocina, caja) no tiene payments:read: no exporta.
     for (const role of ROLES) {
       const user = await sessionUser(role, orgA);
-      expect((await get(orgA, 'payouts', user.headers)).statusCode, role).toBe(200);
+      const esperado = hasPermission(role, 'payments:read') ? 200 : 403;
+      expect((await get(orgA, 'payouts', user.headers)).statusCode, role).toBe(esperado);
     }
+    expect(ROLES.filter((r) => !hasPermission(r, 'payments:read'))).toEqual(['staff']);
   }, 40_000);
 
   it('without a session -> 401', async () => {

@@ -15,7 +15,7 @@ function shortId(v: string | null): string {
   return v.length > 12 ? `${v.slice(0, 8)}…${v.slice(-4)}` : v;
 }
 function when(v: string | null): string {
-  return v ? v.replace('T', ' ').slice(0, 19) : '—';
+  return v ? `${v.replace('T', ' ').slice(0, 19)} UTC` : '—';
 }
 
 export function WebhookEventsList({
@@ -51,7 +51,12 @@ export function WebhookEventsList({
         {events.length === 0 ? (
           <p className="empty">{t.webhookEventsEmpty}</p>
         ) : (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="group"
+            aria-label="Tabla (desplazable con teclado)"
+          >
             <table>
               <caption className="sr-only">{t.webhookEventsTitle}</caption>
               <thead>
@@ -135,7 +140,7 @@ export function WebhookEventDetailView({
         <div>
           <h1 id="whe-detail-title">{t.webhookEventDetailTitle}</h1>
           <p className="org">
-            <a href={`/o/${orgId}/webhook-events`}>{t.backToDashboard}</a> · {event.topic} ·{' '}
+            <a href={`/o/${orgId}/webhook-events`}>{t.backToList}</a> · {event.topic} ·{' '}
             <span className={`badge badge-${event.status}`}>{event.status}</span>
           </p>
         </div>
@@ -145,7 +150,12 @@ export function WebhookEventDetailView({
       </header>
 
       <section className="card">
-        <div className="table-wrap">
+        <div
+          className="table-wrap"
+          tabIndex={0}
+          role="group"
+          aria-label="Tabla (desplazable con teclado)"
+        >
           <table>
             <caption className="sr-only">{t.webhookEventDetailTitle}</caption>
             <tbody>
@@ -185,7 +195,12 @@ export function WebhookEventDetailView({
         {event.attempts_history.length === 0 ? (
           <p className="empty">{t.attemptsEmpty}</p>
         ) : (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="group"
+            aria-label="Tabla (desplazable con teclado)"
+          >
             <table>
               <caption className="sr-only">{t.attemptsTitle}</caption>
               <thead>

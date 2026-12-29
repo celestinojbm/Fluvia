@@ -44,6 +44,7 @@ interface Messages {
   reconciliation: string;
   reconTitle: string;
   reconEmpty: string;
+  reconIntro: string;
   colProvider: string;
   colPeriod: string;
   colReport: string;
@@ -75,6 +76,11 @@ interface Messages {
   disputeEvidenceHint: string;
   disputeEvidenceSubmitted: string;
   backToDashboard: string;
+  backToList: string;
+  moreNavLabel: string;
+  detailReceipt: string;
+  detailOpenPos: string;
+  detailActionsLabel: string;
   sandboxNotice: string;
   // export CSV (F6.5D)
   exportTitle: string;
@@ -389,10 +395,10 @@ export const MESSAGES: Record<Locale, Messages> = {
     dashboardTitle: 'Panel de operación',
     signOut: 'Cerrar sesión',
     empty: 'Sin registros.',
-    sectionIntents: 'Payment intents',
-    sectionRefunds: 'Reembolsos',
+    sectionIntents: 'Pagos',
+    sectionRefunds: 'Devoluciones',
     sectionSessions: 'Sesiones de checkout',
-    sectionLinks: 'Payment links',
+    sectionLinks: 'Enlaces de pago',
     sectionWebhooks: 'Cola de webhooks',
     colId: 'ID',
     colStatus: 'Estado',
@@ -408,6 +414,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     reconciliation: 'Conciliación',
     reconTitle: 'Reportes de liquidación',
     reconEmpty: 'Sin reportes de liquidación.',
+    reconIntro:
+      'Cada reporte compara lo que el proveedor (simulado) dice haber liquidado con el libro contable de Fluvia. Las diferencias quedan marcadas para revisarlas.',
     colProvider: 'Proveedor',
     colPeriod: 'Periodo',
     colReport: 'Reporte',
@@ -442,6 +450,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       'Marca que el comercio respondió con evidencia (open → en revisión). No decide el desenlace: won/lost llega solo por el banco antes de que venza el plazo.',
     disputeEvidenceSubmitted: 'Evidencia enviada — en revisión por el banco.',
     backToDashboard: '← Volver al panel',
+    backToList: '← Volver a la lista',
+    moreNavLabel: 'Más secciones de operación',
+    detailReceipt: 'Ver justificante',
+    detailOpenPos: 'Abrir en el POS',
+    detailActionsLabel: 'Acciones de este pago',
     sandboxNotice: 'Entorno de pruebas — no se mueve dinero real.',
     exportTitle: 'Exportar a CSV',
     exportCsv: 'Exportar CSV',
@@ -540,25 +553,25 @@ export const MESSAGES: Record<Locale, Messages> = {
     auditFilterByActor: 'Ver solo los eventos de este actor',
     auditFilterInvalid: 'No se buscó nada. Revisa estos filtros:',
     payments: 'Pagos',
-    paymentsTitle: 'Pagos (payment intents)',
+    paymentsTitle: 'Pagos',
     paymentsEmpty: 'Sin pagos.',
     paymentDetailTitle: 'Detalle del pago',
     fldCaptureMethod: 'Método de captura',
     fldCaptured: 'Capturado',
-    fldRefunded: 'Reembolsado',
+    fldRefunded: 'Devuelto',
     fldFailureCode: 'Código de fallo',
     timelineTitle: 'Línea de tiempo',
     tlPaymentCreated: 'Pago creado',
     tlSessionCreated: 'Sesión de checkout creada',
     tlSessionCompleted: 'Sesión de checkout completada',
-    tlRefundCreated: 'Reembolso creado',
-    relatedRefunds: 'Reembolsos de este pago',
+    tlRefundCreated: 'Devolución registrada',
+    relatedRefunds: 'Devoluciones de este pago',
     relatedSessions: 'Sesiones de checkout de este pago',
     refundCreateUnavailable:
-      'Los reembolsos se crean desde el detalle del pago (rol owner/admin/finance).',
-    refundsTitle: 'Reembolsos',
-    refundsEmpty: 'Sin reembolsos.',
-    refundDetailTitle: 'Detalle del reembolso',
+      'Las devoluciones se registran desde el detalle del pago o desde el POS (rol owner/admin/finance).',
+    refundsTitle: 'Devoluciones',
+    refundsEmpty: 'Sin devoluciones.',
+    refundDetailTitle: 'Detalle de la devolución',
     colPayment: 'Pago',
     sessionsTitle: 'Sesiones de checkout',
     sessionsEmpty: 'Sin sesiones de checkout.',
@@ -567,22 +580,22 @@ export const MESSAGES: Record<Locale, Messages> = {
     fldExpires: 'Expira',
     fldCompletedAt: 'Completada',
     fldCheckoutUrl: 'URL de pago (sandbox)',
-    linksTitle: 'Payment links',
-    linksEmpty: 'Sin payment links.',
-    linkDetailTitle: 'Detalle del payment link',
+    linksTitle: 'Enlaces de pago',
+    linksEmpty: 'Sin enlaces de pago.',
+    linkDetailTitle: 'Detalle del enlace de pago',
     fldDescription: 'Descripción',
     fldDisabledAt: 'Deshabilitado',
     copyUrl: 'Copiar URL',
     copied: 'Copiada ✓',
     copyError: 'No se pudo copiar.',
-    createRefundTitle: 'Crear reembolso',
-    createRefundAction: 'Crear reembolso',
+    createRefundTitle: 'Registrar devolución',
+    createRefundAction: 'Revisar devolución',
     refundAmountHint:
-      'En unidades menores (centavos: 100000 = $ 1.000,00 COP). Déjalo vacío para reembolsar todo lo restante.',
-    confirmRefundText: '¿Confirmar el reembolso por',
+      'Importe en la moneda del cobro, tal como lo ves en pantalla. Déjalo vacío para devolver todo lo restante.',
+    confirmRefundText: '¿Confirmar la devolución de',
     amountFullRemaining: 'todo lo restante?',
-    refundCreated: 'Reembolso creado ✓',
-    refundCreateNoRole: 'Tu rol no permite crear reembolsos (requiere owner/admin/finance).',
+    refundCreated: 'Devolución registrada ✓',
+    refundCreateNoRole: 'Tu rol no permite registrar devoluciones (requiere owner/admin/finance).',
     createLinkTitle: 'Crear payment link',
     createLinkAction: 'Crear link',
     confirmLinkText: '¿Confirmar la creación del payment link por',
@@ -765,7 +778,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     dashboardTitle: 'Operations dashboard',
     signOut: 'Sign out',
     empty: 'No records.',
-    sectionIntents: 'Payment intents',
+    sectionIntents: 'Payments',
     sectionRefunds: 'Refunds',
     sectionSessions: 'Checkout sessions',
     sectionLinks: 'Payment links',
@@ -784,6 +797,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     reconciliation: 'Reconciliation',
     reconTitle: 'Settlement reports',
     reconEmpty: 'No settlement reports.',
+    reconIntro:
+      'Each report compares what the (simulated) provider says it settled against the Fluvia ledger. Differences are flagged for review.',
     colProvider: 'Provider',
     colPeriod: 'Period',
     colReport: 'Report',
@@ -818,6 +833,11 @@ export const MESSAGES: Record<Locale, Messages> = {
       'Marks that the merchant responded with evidence (open → under review). It does not decide the outcome: won/lost comes only from the bank before the deadline.',
     disputeEvidenceSubmitted: 'Evidence submitted — under review by the bank.',
     backToDashboard: '← Back to dashboard',
+    backToList: '← Back to the list',
+    moreNavLabel: 'More operations sections',
+    detailReceipt: 'View receipt',
+    detailOpenPos: 'Open in the POS',
+    detailActionsLabel: 'Actions for this payment',
     sandboxNotice: 'Test environment — no real money moves.',
     exportTitle: 'Export to CSV',
     exportCsv: 'Export CSV',
@@ -917,7 +937,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     auditFilterByActor: 'Show only events by this actor',
     auditFilterInvalid: 'Nothing was searched. Check these filters:',
     payments: 'Payments',
-    paymentsTitle: 'Payments (payment intents)',
+    paymentsTitle: 'Payments',
     paymentsEmpty: 'No payments.',
     paymentDetailTitle: 'Payment detail',
     fldCaptureMethod: 'Capture method',
@@ -952,10 +972,10 @@ export const MESSAGES: Record<Locale, Messages> = {
     copyUrl: 'Copy URL',
     copied: 'Copied ✓',
     copyError: 'Could not copy.',
-    createRefundTitle: 'Create refund',
-    createRefundAction: 'Create refund',
+    createRefundTitle: 'Record a refund',
+    createRefundAction: 'Review refund',
     refundAmountHint:
-      'In minor units (cents: 100000 = COP 1,000.00). Leave empty to refund all remaining.',
+      'Amount in the payment currency, as shown on screen. Leave empty to refund all remaining.',
     confirmRefundText: 'Confirm the refund for',
     amountFullRemaining: 'all remaining?',
     refundCreated: 'Refund created ✓',
@@ -1141,44 +1161,7 @@ export function formatMinor(amountMinor: number | null, locale: Locale): string 
 }
 
 /**
- * Exponente ISO-4217 por moneda — espejo EXACTO de `CURRENCIES` en
- * `@fluvia/money` (la fuente de verdad del motor). El test de paridad
- * `currency-exponents.test.ts` falla si ambos divergen. COP usa exponente 2:
- * `amount` 100000 = $ 1.000,00, igual que lo contabiliza el ledger.
+ * Exponente de moneda y formato de importes: viven en `lib/money-format`
+ * (idéntico al del checkout), con el mismo exponente que `@fluvia/money`.
  */
-export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = {
-  USD: 2,
-  EUR: 2,
-  GBP: 2,
-  MXN: 2,
-  BRL: 2,
-  COP: 2,
-  VES: 2,
-  ARS: 2,
-  PEN: 2,
-  CLP: 0,
-  JPY: 0,
-};
-
-/** Moneda desconocida → 2 decimales (comportamiento previo del UI). */
-export function currencyExponent(currency: string): number {
-  return Object.prototype.hasOwnProperty.call(CURRENCY_EXPONENTS, currency)
-    ? (CURRENCY_EXPONENTS[currency] as number)
-    : 2;
-}
-
-/** Formatea unidades menores según la moneda y el locale (espeja apps/checkout). */
-export function formatAmount(amountMinor: number, currency: string, locale: Locale): string {
-  const exponent = currencyExponent(currency);
-  const value = amountMinor / 10 ** exponent;
-  try {
-    return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'es-CO', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: exponent,
-      maximumFractionDigits: exponent,
-    }).format(value);
-  } catch {
-    return `${value} ${currency}`;
-  }
-}
+export { CURRENCY_EXPONENTS, displayExponent, formatAmount } from './lib/money-format';

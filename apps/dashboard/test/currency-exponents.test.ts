@@ -1,7 +1,7 @@
 import { CURRENCIES, CURRENCY_CODES, Money } from '@fluvia/money';
 import { describe, expect, it } from 'vitest';
 
-import { CURRENCY_EXPONENTS, currencyExponent, formatAmount } from '../app/messages';
+import { CURRENCY_EXPONENTS, displayExponent, formatAmount } from '../app/messages';
 
 /**
  * Paridad UI ↔ motor: el UI formatea `amount` (unidades menores) con el MISMO
@@ -36,12 +36,12 @@ describe('formatAmount — COP con 2 decimales como el motor', () => {
   });
 
   it('CLP/JPY siguen sin decimales (exponente 0)', () => {
-    expect(currencyExponent('CLP')).toBe(0);
+    expect(displayExponent('CLP')).toBe(0);
     expect(formatAmount(9_000, 'CLP', 'es')).toMatch(/9\.000$/);
     expect(formatAmount(9_000, 'JPY', 'en')).toBe('¥9,000');
   });
 
   it('moneda desconocida → 2 decimales', () => {
-    expect(currencyExponent('XYZ')).toBe(2);
+    expect(displayExponent('XYZ')).toBe(2);
   });
 });

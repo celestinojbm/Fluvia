@@ -94,7 +94,7 @@ describe('ReconciliationDetail', () => {
       screen.getByText('Currency mismatch', { ignore: 'option' }).previousSibling?.textContent
     ).toBe('4');
     expect(screen.getByText('$100.00')).toBeInTheDocument();
-    expect(screen.getByText(/VES\s?100\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/Bs\s?100\.00/)).toBeInTheDocument();
   });
 
   it('has no structural accessibility violations (axe)', async () => {

@@ -185,7 +185,7 @@ describe('CaseDetail — moneda de la evidencia (#84)', () => {
   it('names both currencies and seeds the adjustment with the currency of its amount', () => {
     show(fx);
     expect(screen.getByText('$100.00')).toBeInTheDocument();
-    expect(screen.getByText(/VES\s?3,650\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/Bs\s?3,650\.00/)).toBeInTheDocument();
     expect(document.querySelector<HTMLInputElement>('#adj-amount')!.value).toBe('365000');
     expect(document.querySelector<HTMLInputElement>('#adj-currency')!.value).toBe('VES');
   });

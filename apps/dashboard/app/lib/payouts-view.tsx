@@ -14,7 +14,7 @@ function shortId(v: string): string {
   return v.length > 12 ? `${v.slice(0, 8)}…${v.slice(-4)}` : v;
 }
 function when(v: string | null): string {
-  return v ? v.replace('T', ' ').slice(0, 16) : '—';
+  return v ? `${v.replace('T', ' ').slice(0, 16)} UTC` : '—';
 }
 
 export function PayoutsList({
@@ -49,7 +49,12 @@ export function PayoutsList({
         {payouts.length === 0 ? (
           <p className="empty">{t.payoutsEmpty}</p>
         ) : (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="group"
+            aria-label="Tabla (desplazable con teclado)"
+          >
             <table>
               <caption className="sr-only">{t.payoutsTitle}</caption>
               <thead>
@@ -115,7 +120,7 @@ export function PayoutsDetail({
         <div>
           <h1 id="payout-detail-title">{t.payouts}</h1>
           <p className="org">
-            <a href={`/o/${orgId}/payouts`}>{t.backToDashboard}</a> ·{' '}
+            <a href={`/o/${orgId}/payouts`}>{t.backToList}</a> ·{' '}
             {formatAmount(payout.amount, payout.currency, locale)} ·{' '}
             <span className={`badge badge-${payout.status}`}>{payout.status}</span>
           </p>
@@ -128,7 +133,12 @@ export function PayoutsDetail({
       {payout.status === 'indeterminate' && <p className="notice">{t.payoutIndeterminateHint}</p>}
 
       <section className="card">
-        <div className="table-wrap">
+        <div
+          className="table-wrap"
+          tabIndex={0}
+          role="group"
+          aria-label="Tabla (desplazable con teclado)"
+        >
           <table>
             <caption className="sr-only">{t.payouts}</caption>
             <tbody>

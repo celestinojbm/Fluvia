@@ -10,3 +10,8 @@ coverage/
 
 # Snapshot del redis-server local (tests TM-03); artefacto de runtime
 dump.rdb
+.demo/
+.demo-*/
+
+# Almacenamiento privado local del asistente (adjuntos)
+.data/
