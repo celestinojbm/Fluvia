@@ -5,6 +5,21 @@ export type { Pool, PoolClient } from 'pg';
 export interface CreatePoolOptions {
   connectionString: string;
   max?: number;
+  /**
+   * Cotas por SESIÓN: valores por defecto de cada conexión física del pool,
+   * enviados como parámetros de arranque. Cubren las queries sueltas
+   * (`pool.query(...)`), que no pasan por `withTenantTransaction` y por eso no
+   * llevan sus SET LOCAL. Dentro de `withTenantTransaction` mandan sus SET LOCAL.
+   * Sin esta opción, la conexión no tiene cota (default de Postgres: 0).
+   */
+  sessionTimeouts?: SessionTimeouts;
+}
+
+export interface SessionTimeouts {
+  /** Máximo por sentencia (ms). Incluye la espera por locks. */
+  statementTimeoutMs?: number;
+  /** Máxima espera por un lock (ms), incluidos los advisory locks. */
+  lockTimeoutMs?: number;
 }
 
 /**
@@ -45,12 +60,35 @@ function ms(value: number, fallback: number): string {
   return String(Math.min(n, PG_MAX_TIMEOUT_MS));
 }
 
+/**
+ * Valida una cota de sesión. A diferencia de `ms()`, aquí NO hay fallback: un
+ * valor inválido es un error de configuración y falla al crear el pool. Un 0
+ * significaría «sin límite» en Postgres, que es justo lo que la opción evita.
+ */
+function sessionMs(name: string, value: number | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isFinite(value) || Math.trunc(value) <= 0) {
+    throw new RangeError(`${name} must be a positive number of ms, got ${String(value)}`);
+  }
+  return Math.min(Math.trunc(value), PG_MAX_TIMEOUT_MS);
+}
+
 export function createPool(options: CreatePoolOptions): pg.Pool {
+  const statementTimeout = sessionMs(
+    'sessionTimeouts.statementTimeoutMs',
+    options.sessionTimeouts?.statementTimeoutMs
+  );
+  const lockTimeout = sessionMs(
+    'sessionTimeouts.lockTimeoutMs',
+    options.sessionTimeouts?.lockTimeoutMs
+  );
   const pool = new pg.Pool({
     connectionString: options.connectionString,
     max: options.max ?? 10,
     // Fail fast: en fintech preferimos error explicito a requests colgados.
     connectionTimeoutMillis: 10_000,
+    ...(statementTimeout !== undefined ? { statement_timeout: statementTimeout } : {}),
+    ...(lockTimeout !== undefined ? { lock_timeout: lockTimeout } : {}),
   });
   // F6 (drill de caos): node-pg emite un evento `error` cuando una conexión falla
   // FUERA del ciclo de una query (failover de Postgres, kill administrativo,
