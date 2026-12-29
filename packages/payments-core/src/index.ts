@@ -36,6 +36,7 @@ export {
   PaymentsCoreError,
   RefundAmountExceedsRemainingError,
   RefundNotFoundError,
+  SettlementAmountOutOfRangeError,
 } from './errors.js';
 export {
   PaymentLinkService,
@@ -76,6 +77,7 @@ export {
   PaymentIntentService,
   type CreateIntentInput,
   type PaymentIntentDto,
+  type PaymentIntentSettlementDto,
   type TransitionOptions,
   type TxClient,
 } from './service.js';

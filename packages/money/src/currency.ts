@@ -13,6 +13,8 @@ export const CURRENCIES = {
   MXN: { exponent: 2 },
   BRL: { exponent: 2 },
   COP: { exponent: 2 },
+  // Bolívar digital (ISO 4217 VES, desde 2021). Exponente 2: 1 Bs = 100 céntimos.
+  VES: { exponent: 2 },
   ARS: { exponent: 2 },
   PEN: { exponent: 2 },
   CLP: { exponent: 0 },
