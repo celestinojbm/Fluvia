@@ -39,6 +39,7 @@ const SCAN_ROOTS = ['packages', 'apps'];
 const ALLOWED_INTERPOLATIONS: Record<string, string> = {
   // Listas de columnas constantes a nivel de módulo (verificado abajo: solo
   // identificadores, sin `${}`). Interpolar el SELECT-list es identifier-safe.
+  CUSTOMER_CHARGE_COLUMNS: 'lista de columnas constante (#95, customer_charge_policies)',
   CUSTOMER_COLUMNS: 'lista de columnas constante',
   REFUND_COLUMNS: 'lista de columnas constante',
   PAYOUT_COLUMNS: 'lista de columnas constante',
@@ -51,8 +52,11 @@ const ALLOWED_INTERPOLATIONS: Record<string, string> = {
   CASE_COLUMNS: 'lista de columnas constante',
   EVENT_COLUMNS: 'lista de columnas constante',
   KILL_SWITCH_COLUMNS: 'lista de columnas constante',
+  FX_RATE_COLUMNS: 'lista de columnas constante',
   MERCHANT_RISK_COLUMNS: 'lista de columnas constante (#92, merchant-risk)',
   DENYLIST_COLUMNS: 'lista de columnas constante (#92, merchant_name_denylist)',
+  IMPORT_COLUMNS: 'lista de columnas constante (#90, sanctions_list_imports)',
+  HIT_COLUMNS: 'lista de columnas constante (#90, sanctions_screening_hits)',
   COLS: 'lista de columnas constante (case_adjustments)',
   // El SET de customers.update se arma desde una tupla LITERAL de campos
   // (`['email','name','phone','description']`) donde cada entrada es

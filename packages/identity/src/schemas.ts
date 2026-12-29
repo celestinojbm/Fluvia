@@ -1,5 +1,7 @@
+import { parseVeCedula } from './ve-cedula.js';
 import { z } from 'zod';
 import { CURRENCY_CODES, type CurrencyCode } from '@fluvia/money';
+import { parseVeRif } from './ve-rif.js';
 
 /**
  * DTOs de entrada del dominio identity. Todos `.strict()`:
@@ -50,6 +52,24 @@ export type CreateOrganizationForUserInput = z.infer<typeof CreateOrganizationFo
 export const STATE_AFFILIATIONS = ['none', 'government', 'state_owned'] as const;
 export type StateAffiliation = (typeof STATE_AFFILIATIONS)[number];
 
+/**
+ * #86 — RIF del comercio venezolano. Se acepta como lo escribe la gente
+ * (`J-07013380-5`, `j 07013380 5`) y sale en forma canónica (`J070133805`),
+ * así que volver a parsear la salida da lo mismo (las rutas del API parsean y
+ * el servicio vuelve a parsear). El motor (0072) comprueba otra vez el dígito.
+ */
+const VeRifSchema = z
+  .string()
+  .max(20)
+  .transform((raw, ctx) => {
+    const rif = parseVeRif(raw);
+    if (rif === null) {
+      ctx.addIssue({ code: 'custom', message: 'taxId must be a valid Venezuelan RIF' });
+      return z.NEVER;
+    }
+    return rif;
+  });
+
 export const CreateMerchantSchema = z
   .object({
     name: z.string().trim().min(2).max(80),
@@ -59,8 +79,28 @@ export const CreateMerchantSchema = z
       .regex(/^[A-Z]{2}$/, 'country must be an ISO 3166-1 alpha-2 code')
       .default('CO'),
     defaultCurrency: z.enum(CURRENCY_CODES as [CurrencyCode, ...CurrencyCode[]]).default('COP'),
+    taxId: VeRifSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((m, ctx) => {
+    // Obligatorio para VE (el motor responde FV455 si alguien se salta esto);
+    // en otros países no hay validador todavía, así que no se guarda nada que
+    // no se pueda comprobar.
+    if (m.country === 'VE' && m.taxId === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['taxId'],
+        message: 'taxId (RIF) is required for VE merchants',
+      });
+    }
+    if (m.country !== 'VE' && m.taxId !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['taxId'],
+        message: 'taxId is only supported for VE merchants',
+      });
+    }
+  });
 
 export type CreateMerchantInput = z.input<typeof CreateMerchantSchema>;
 
@@ -81,6 +121,36 @@ export const ResourceMetadataSchema = z
   .record(z.string().trim().min(1).max(40), z.string().max(500))
   .refine((m) => Object.keys(m).length <= 50, 'metadata allows at most 50 keys');
 
+/**
+ * Documento de identidad del customer (#86, KYC del cliente). Unión
+ * discriminada por `type` para que Colombia (#88) añada el suyo sin romper el
+ * contrato. El número se acepta como lo escribe la gente (`V-12.345.678`) y
+ * sale CANÓNICO (`V12345678`): la salida vuelve a parsear igual.
+ */
+export const ID_DOCUMENT_TYPES = ['ve_cedula'] as const;
+export type IdDocumentType = (typeof ID_DOCUMENT_TYPES)[number];
+
+export const IdDocumentSchema = z
+  .object({
+    type: z.literal('ve_cedula'),
+    number: z.string().max(40),
+  })
+  .strict()
+  .transform((doc, ctx) => {
+    const canonical = parseVeCedula(doc.number);
+    if (canonical === null) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['number'],
+        message: 'invalid Venezuelan cédula: expected V or E followed by 1 to 8 digits',
+      });
+      return z.NEVER;
+    }
+    return { type: doc.type, number: canonical };
+  });
+
+export type IdDocument = z.output<typeof IdDocumentSchema>;
+
 // Al menos un campo identificatorio: un customer totalmente vacío no tiene
 // sentido y suele ser un error del integrador.
 const CustomerCore = {
@@ -89,17 +159,22 @@ const CustomerCore = {
   phone: z.string().trim().min(1).max(40).optional(),
   description: z.string().trim().min(1).max(500).optional(),
   metadata: ResourceMetadataSchema.optional(),
+  id_document: IdDocumentSchema.optional(),
 };
 
 export const CreateCustomerSchema = z
   .object(CustomerCore)
   .strict()
   .refine(
-    (c) => c.email !== undefined || c.name !== undefined || c.phone !== undefined,
-    'a customer requires at least one of: email, name, phone'
+    (c) =>
+      c.email !== undefined ||
+      c.name !== undefined ||
+      c.phone !== undefined ||
+      c.id_document !== undefined,
+    'a customer requires at least one of: email, name, phone, id_document'
   );
 
-export type CreateCustomerInput = z.infer<typeof CreateCustomerSchema>;
+export type CreateCustomerInput = z.input<typeof CreateCustomerSchema>;
 
 // Update: todos los campos opcionales; al menos uno presente (un PATCH vacío
 // no es una operación válida). `null` limpia el campo (email/name/phone/desc).
@@ -110,8 +185,10 @@ export const UpdateCustomerSchema = z
     phone: z.string().trim().min(1).max(40).nullable().optional(),
     description: z.string().trim().min(1).max(500).nullable().optional(),
     metadata: ResourceMetadataSchema.optional(),
+    // `null` quita el documento (tipo y número juntos).
+    id_document: IdDocumentSchema.nullable().optional(),
   })
   .strict()
   .refine((c) => Object.keys(c).length > 0, 'update requires at least one field');
 
-export type UpdateCustomerInput = z.infer<typeof UpdateCustomerSchema>;
+export type UpdateCustomerInput = z.input<typeof UpdateCustomerSchema>;

@@ -22,6 +22,8 @@ export interface InitialMerchant {
   defaultCurrency: string;
   /** #92: null si el comercio existente no la declaró (hay que elegirla). */
   stateAffiliation?: StateAffiliationOption | null;
+  /** #86: RIF del comercio existente (VE); null si no tiene. */
+  taxId?: string | null;
 }
 
 /**
@@ -80,6 +82,7 @@ export function resolveMerchantState(merchants: OnboardingMerchant[]): {
         country: m.country,
         defaultCurrency: m.defaultCurrency,
         stateAffiliation: m.stateAffiliation ?? null,
+        ...(m.taxId ? { taxId: m.taxId } : {}),
       },
       notApplicable: false,
     };

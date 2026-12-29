@@ -6,6 +6,22 @@ export {
   type OnboardingOrganizationResult,
 } from './platform.js';
 export {
+  ConsentService,
+  ConsentPaymentIntentNotFoundError,
+  RecordConsentSchema,
+  consentDocumentSha256,
+  CONSENT_DOCUMENT_KINDS,
+  CONSENT_CHANNELS,
+  CONSENT_SUBJECT_DELETED_SQLSTATE,
+  CONSENT_DOCUMENT_VERSION_RE,
+  CONSENT_DOCUMENT_LOCALE_RE,
+  CONSENT_DOCUMENT_SHA256_RE,
+  type ConsentDocumentKind,
+  type ConsentChannel,
+  type ConsentRecordDto,
+  type RecordConsentInput,
+} from './consents.js';
+export {
   IdentityService,
   merchantCreationLockKey,
   type OrganizationDto,
@@ -15,6 +31,12 @@ export {
 } from './tenant-service.js';
 export { CustomerService, type CustomerDto } from './customers.js';
 export {
+  parseVeCedula,
+  isValidVeCedula,
+  formatVeCedula,
+  VE_CEDULA_CANONICAL_RE,
+} from './ve-cedula.js';
+export {
   CreateOrganizationSchema,
   CreateOrganizationForUserSchema,
   CreateMerchantSchema,
@@ -22,6 +44,10 @@ export {
   CreateCustomerSchema,
   UpdateCustomerSchema,
   ResourceMetadataSchema,
+  IdDocumentSchema,
+  ID_DOCUMENT_TYPES,
+  type IdDocument,
+  type IdDocumentType,
   SLUG_RE,
   type CreateOrganizationInput,
   type CreateOrganizationForUserInput,
@@ -32,6 +58,14 @@ export {
   type CreateCustomerInput,
   type UpdateCustomerInput,
 } from './schemas.js';
+export {
+  VE_RIF_LETTERS,
+  type VeRifLetter,
+  computeVeRifCheckDigit,
+  isValidVeRif,
+  parseVeRif,
+  formatVeRif,
+} from './ve-rif.js';
 export {
   IdentityError,
   OrganizationSlugTakenError,
@@ -45,6 +79,9 @@ export {
   MerchantOnboardingBlockedError,
   MERCHANT_ONBOARDING_BLOCKED_SQLSTATE,
   isMerchantOnboardingBlockedDbError,
+  MerchantSanctionsHoldError,
+  MERCHANT_SANCTIONS_HOLD_SQLSTATE,
+  isMerchantSanctionsHoldDbError,
   OnboardingUserNotFoundError,
   OnboardingEmailNotVerifiedError,
 } from './errors.js';
@@ -93,3 +130,21 @@ export {
   type ScreenResult,
   type FreezeResult,
 } from './merchant-risk.js';
+export {
+  SanctionsScreeningAdmin,
+  parseOfacSdnCsv,
+  decodeOfacCsv,
+  parseCsv,
+  OfacCsvFormatError,
+  SanctionsListTooSmallError,
+  SanctionsMassFreezeError,
+  DEFAULT_MAX_SANCTIONS_FREEZES,
+  SanctionsHitNotFoundError,
+  SanctionsHitAlreadyReviewedError,
+  type OfacSdnEntry,
+  type SanctionsImportDto,
+  type SanctionsHitDto,
+  type SanctionsHitStatus,
+  type RescreenedMerchant,
+  type SanctionsImportResult,
+} from './sanctions.js';

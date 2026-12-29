@@ -45,6 +45,12 @@ const EnvSchema = z.object({
   DRIFT_CHECK_ENABLED: z.enum(['true', 'false']).default('true'),
   DRIFT_CHECK_INTERVAL_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
   WORKER_METRICS_PORT: z.coerce.number().int().min(1).max(65535).default(9464),
+  // Follow-up de #111: cotas de sesión del pool de los watchdogs del worker. Sus
+  // sweeps son queries sueltas (sin withTenantTransaction): sin cota, un lock
+  // ajeno los cuelga para siempre y el guard `running` salta las corridas
+  // siguientes sin dejar rastro.
+  WORKER_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(3_600_000).default(300_000),
+  WORKER_LOCK_TIMEOUT_MS: z.coerce.number().int().min(100).max(600_000).default(30_000),
   PURGE_ENABLED: z.enum(['true', 'false']).default('true'),
   PURGE_INTERVAL_MS: z.coerce.number().int().min(1000).max(86_400_000).default(3_600_000),
   INBOX_ENABLED: z.enum(['true', 'false']).default('true'),
@@ -178,6 +184,16 @@ export interface AppConfig {
   };
   /** Puerto de /health y /metrics del worker (F1-07; default estandar 9464). */
   workerMetricsPort: number;
+  /**
+   * Cotas de sesión del pool ACOTADO del worker (watchdogs, latido, drift,
+   * redriver, anclaje). El sellador de la cadena y la purga van en otro pool
+   * sin cota: su única sentencia crece con el backlog y un timeout los dejaría
+   * sin avanzar nunca.
+   */
+  workerQueryBounds: {
+    statementTimeoutMs: number;
+    lockTimeoutMs: number;
+  };
   /** Job de purga de datos tecnicos (F1-09; la politica vive en la BD). */
   purge: {
     enabled: boolean;
@@ -400,6 +416,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       intervalMs: e.DRIFT_CHECK_INTERVAL_MS,
     },
     workerMetricsPort: e.WORKER_METRICS_PORT,
+    workerQueryBounds: {
+      statementTimeoutMs: e.WORKER_STATEMENT_TIMEOUT_MS,
+      lockTimeoutMs: e.WORKER_LOCK_TIMEOUT_MS,
+    },
     purge: {
       enabled: e.PURGE_ENABLED === 'true',
       intervalMs: e.PURGE_INTERVAL_MS,

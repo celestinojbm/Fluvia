@@ -121,6 +121,26 @@ describe('readMerchants (estricto, fail-closed)', () => {
     expect((two as { ok: true; value: unknown[] }).value).toHaveLength(2);
   });
 
+  it('#86: el RIF se conserva si es texto; si no lo es, se omite sin invalidar la respuesta', async () => {
+    expect(
+      await readMerchants({
+        ...M_OPTS,
+        fetchImpl: stub(200, { merchants: [{ ...GOOD_MERCHANT, taxId: 'J070133805' }] }),
+      })
+    ).toEqual({
+      ok: true,
+      value: [{ ...GOOD_MERCHANT, stateAffiliation: null, taxId: 'J070133805' }],
+    });
+    for (const raw of [null, 42, { rif: 'J070133805' }]) {
+      expect(
+        await readMerchants({
+          ...M_OPTS,
+          fetchImpl: stub(200, { merchants: [{ ...GOOD_MERCHANT, taxId: raw }] }),
+        })
+      ).toEqual({ ok: true, value: [{ ...GOOD_MERCHANT, stateAffiliation: null }] });
+    }
+  });
+
   it('HTTP 500/401/403/404 => fallo tipado (http_error/unauthorized/forbidden/not_found)', async () => {
     for (const [status, kind] of [
       [500, 'http_error'],

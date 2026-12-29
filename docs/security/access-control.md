@@ -34,9 +34,13 @@ El test `packages/identity/test/rbac.test.ts` verifica la matriz completa celda 
 
 **`payments:read` (F3-09b)**: lectura del plano de OPERACIÓN (dashboard del comercio) — payment intents, refunds, checkout sessions, payment links y la cola de webhooks, bajo `/v1/organizations/:orgId/*` (sesión + membresía, RLS por tenant). Es dato de tenant de solo lectura, así que lo tiene TODO rol (todos ya tienen `org:read`).
 
+**Exports CSV (F6.5D)**: `GET /v1/organizations/:orgId/exports/{payment_intents,payouts,settlement_reports/:id/entries}` usan el MISMO `payments:read` y publican los mismos campos que las vistas. Cada descarga queda auditada (`data.exported`: actor, filtros y número de filas, nunca los datos) en la misma transacción que la lee. Tope de 10.000 filas: si se supera se responde 400, jamás un archivo recortado.
+
 **`webhooks:manage` (F3-09b-iii)**: acción de OPERACIÓN sobre webhooks (reenvío de eventos `dead`) por SESIÓN, bajo `POST /v1/organizations/:orgId/webhook_events/:id/resend`. Espeja el scope de API key homónimo (son enums distintos — permiso RBAC vs scope de API key — que representan la misma capacidad en planos de auth distintos). Solo lo tienen los roles que gestionan la integración (owner/admin/developer); el resto del plano de operador es de solo lectura.
 
 **`reconciliation:manage` (F4-03c)**: operación de conciliación por SESIÓN — trabajar casos (`operational_cases`: acknowledge/resolve) y **AUTORIZAR ajustes monetarios** con **four-eyes** (`case_adjustments`: proponer/aprobar/rechazar), bajo `/v1/organizations/:orgId/operational_cases/*` y `/case_adjustments/*`. Solo roles que gobiernan el dinero/conciliación (owner/admin/finance). **El four-eyes (aprobador ≠ proponente sobre umbral) NO se modela como permiso** — se exige por IDENTIDAD de usuario en el servicio y por CHECK en la BD (0030): dos personas distintas _con este permiso_ deben intervenir. Autorizar dinero exige actor humano (una API key jamás alcanza este plano).
+
+**Filtros de auditoría (F6.5D)**: `GET /v1/organizations/:orgId/audit-events` (permiso `audit:read`, sin cambios) acepta `action`, `result`, `risk_level`, `actor_id`, `created_from` (inclusivo) y `created_to` (exclusivo), combinados con AND. Un filtro desconocido o mal formado es un 400, nunca un listado sin filtrar. `next_before` es `null` en la última página.
 
 **Scopes de API keys (integración)**: `read`, `payments:write`, `customers:write`, `webhooks:manage`. Deliberadamente **no existe** scope de gestión de API keys: una key robada no puede crear más keys ni escalar — la gestión es exclusiva del plano de sesión con rol (`keys:manage`).
 

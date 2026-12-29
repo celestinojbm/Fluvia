@@ -55,7 +55,7 @@ describe('PaymentsList', () => {
     );
     const link = screen.getByRole('link', { name: /pi_abcd/ });
     expect(link.getAttribute('href')).toBe('/o/o1/payments/pi_abcdef123456');
-    expect(screen.getByText('$ 90.000')).toBeInTheDocument();
+    expect(screen.getByText('$ 900,00')).toBeInTheDocument();
     expect(screen.getByText('succeeded')).toBeInTheDocument();
 
     rerender(<PaymentsList intents={[]} orgId="o1" locale="es" signOutHref="/logout" />);
@@ -64,7 +64,10 @@ describe('PaymentsList', () => {
 
   it('is read-only for every role: no mutating controls rendered', () => {
     render(<PaymentsList intents={[INTENT]} orgId="o1" locale="es" signOutHref="/logout" />);
-    expect(screen.queryAllByRole('button')).toEqual([]);
+    // El único botón es la descarga CSV (F6.5D), y su formulario es GET.
+    const buttons = screen.queryAllByRole<HTMLButtonElement>('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Exportar CSV']);
+    expect(buttons[0]!.form?.method).toBe('get');
   });
 });
 

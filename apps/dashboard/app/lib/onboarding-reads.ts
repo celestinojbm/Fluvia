@@ -26,6 +26,8 @@ export interface OnboardingMerchant {
   defaultCurrency: string;
   /** null: comercio legado sin declarar (o valor desconocido). */
   stateAffiliation?: StateAffiliationOption | null;
+  /** #86: RIF canónico del comercio VE; ausente si no tiene. */
+  taxId?: string | null;
 }
 
 interface ReadOptions {
@@ -118,6 +120,7 @@ export async function readMerchants(
       country?: unknown;
       defaultCurrency?: unknown;
       stateAffiliation?: unknown;
+      taxId?: unknown;
     } | null;
     if (
       !m ||
@@ -134,6 +137,8 @@ export async function readMerchants(
       country: m.country,
       defaultCurrency: m.defaultCurrency,
       stateAffiliation: isStateAffiliation(m.stateAffiliation) ? m.stateAffiliation : null,
+      // #86: solo si el comercio tiene RIF (la forma no cambia para el resto).
+      ...(typeof m.taxId === 'string' ? { taxId: m.taxId } : {}),
     });
   }
   return { ok: true, value: merchants };

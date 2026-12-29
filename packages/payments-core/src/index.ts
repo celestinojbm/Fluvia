@@ -70,11 +70,39 @@ export {
   type InstallmentStatementDto,
 } from './installment-charges.js';
 export {
+  formatVeBankAccount,
+  maskVeBankAccount,
+  parseVeBankAccount,
+  type ParseVeBankAccountResult,
+  type VeBankAccount,
+  type VeBankAccountErrorCode,
+} from './ve-bank-account.js';
+export {
   MAX_REDIRECT_URL_LENGTH,
   REDIRECT_URL_RULE_MESSAGE,
   isSafeRedirectUrl,
   safeRedirectUrlOrNull,
 } from './redirect-url.js';
+export {
+  PAGO_MOVIL_DEFAULT_MAX_AGE_DAYS,
+  PAGO_MOVIL_MAX_REFERENCE_DIGITS,
+  PAGO_MOVIL_MIN_REFERENCE_DIGITS,
+  VE_MOBILE_PREFIXES,
+  isVeBankCode,
+  matchPagoMovilReport,
+  normalizeVeMobilePhone,
+  parsePagoMovilReport,
+  veToday,
+  type MatchPagoMovilOptions,
+  type PagoMovilErrorCode,
+  type PagoMovilField,
+  type PagoMovilFieldError,
+  type PagoMovilMatch,
+  type PagoMovilReport,
+  type PagoMovilStatementLine,
+  type ParsePagoMovilOptions,
+  type ParsePagoMovilResult,
+} from './pago-movil.js';
 export {
   CheckoutSessionService,
   hashClientSecret,
@@ -86,6 +114,7 @@ export {
 export {
   PaymentIntentService,
   type CreateIntentInput,
+  type ExportRange,
   type PaymentIntentDto,
   type PaymentIntentSettlementDto,
   type TransitionOptions,
@@ -123,6 +152,23 @@ export {
   type MockWebhookEvent,
 } from './mock-webhook.js';
 export {
+  CUSTOMER_CHARGE_KINDS,
+  CUSTOMER_CHARGE_NOT_AUTHORIZED_SQLSTATE,
+  CustomerChargeNotAuthorizedError,
+  CustomerChargePolicyAdmin,
+  assertCustomerChargeAllowed,
+  customerChargeFor,
+  defaultCustomerChargePolicy,
+  isCustomerChargeNotAuthorizedDbError,
+  readCustomerChargeRateBps,
+  type CustomerChargeDecisionDto,
+  type CustomerChargeDecisionResult,
+  type CustomerChargeKind,
+  type CustomerChargePolicy,
+  type DisableCustomerChargeInput,
+  type EnableCustomerChargeInput,
+} from './customer-charges.js';
+export {
   FLOW_SUSPENDED_SQLSTATE,
   KILL_SWITCH_SCOPES,
   KillSwitchAdmin,
@@ -137,3 +183,20 @@ export {
   type KillSwitchScope,
   type ReleaseKillSwitchInput,
 } from './kill-switch.js';
+export {
+  DEFAULT_BCV_POLICY,
+  FX_FALLBACK_SUFFIX,
+  FxRateAdmin,
+  FxRateConflictError,
+  FxRateUnavailableError,
+  classifyFxRateAge,
+  resolveFxRate,
+  type FxRateDto,
+  type FxRateFallbackInfo,
+  type FxRateFreshness,
+  type FxRatePolicy,
+  type RecordFxRateInput,
+  type RecordFxRateResult,
+  type ResolveFxRateInput,
+  type ResolvedFxRate,
+} from './fx-rates.js';

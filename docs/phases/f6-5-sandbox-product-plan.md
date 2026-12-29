@@ -61,12 +61,12 @@ Proveedor real o adaptador (F5.1/F5.3) · credenciales reales · `live` · expos
 | Reconciliation | Ya cubierto; enlazar a settlement reports UI |
 | Ledger visibility | Vista de **solo lectura** por merchant (balances/entradas) |
 | Reporting/export | Endpoints CSV de **lectura** (settlement entries, payments, payouts) |
-| Audit log | Ya cubierto (events); añadir filtros |
+| Audit log | Ya cubierto (events); añadir filtros (**CANDIDATA en PR draft, 2026-12-26**) |
 | RBAC/permisos | Ya existe; cada página nueva respeta roles (tests por rol) |
 | Demo data | Dataset showroom determinista + `demo:reset` + guion |
 | Observability | Nada nuevo; smoke sobre metrics existentes |
 | Tests | Test de vista por página nueva + smoke e2e del recorrido demo |
-| Documentación | `docs/product/sandbox-demo-guide.md` (uso interno) |
+| Documentación | [`docs/product/sandbox-demo-guide.md`](../product/sandbox-demo-guide.md) (uso interno; **CANDIDATA en PR draft, 2026-12-27**, con `pnpm demo` y smoke de API del recorrido) |
 
 ## 9–10. Milestones (cada uno en PR(s) separados, con autorización individual)
 
@@ -101,6 +101,8 @@ Proveedor real o adaptador (F5.1/F5.3) · credenciales reales · `live` · expos
 - **Auditoría externa**: no.
 
 ### F6.5D — Export, docs y cierre
+
+> **Avance (2026-12-25)**: 1.ª rebanada CANDIDATA en PR draft — exports CSV de cobros, payouts y líneas de conciliación (API + panel). Quedan: filtros de audit, `sandbox-demo-guide.md`, smoke e2e y el cierre documental.
 
 - **Objetivo**: endpoints CSV (lectura), filtros de audit, `sandbox-demo-guide.md`, smoke e2e del recorrido completo, actualización STATE/HANDOFF/BACKLOG, cierre de F6.5 con evidencia.
 - **Alcance**: export de lectura + docs + smoke.

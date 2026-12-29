@@ -32,7 +32,7 @@ import { buildApp } from '../src/app.js';
 const PERIOD_START = '2026-06-01T00:00:00Z';
 const PERIOD_END = '2026-07-01T00:00:00Z';
 const IN_PERIOD = '2026-06-15T12:00:00Z';
-const AMOUNT = 9_000; // COP (exponente 0)
+const AMOUNT = 9_000; // COP en centavos (exponente 2) = $90,00
 const PASSWORD = 'drill four eyes password 77';
 
 let step = 0;

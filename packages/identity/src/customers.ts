@@ -5,6 +5,8 @@ import {
   CreateCustomerSchema,
   UpdateCustomerSchema,
   type CreateCustomerInput,
+  type IdDocument,
+  type IdDocumentType,
   type UpdateCustomerInput,
 } from './schemas.js';
 
@@ -23,6 +25,8 @@ export interface CustomerDto {
   phone: string | null;
   description: string | null;
   metadata: Record<string, string>;
+  /** Documento de identidad canónico (#86) o `null`. */
+  idDocument: IdDocument | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -34,11 +38,19 @@ interface CustomerRow {
   phone: string | null;
   description: string | null;
   metadata: Record<string, string>;
+  id_document_type: IdDocumentType | null;
+  id_document_number: string | null;
   created_at: Date;
   updated_at: Date;
 }
 
-const CUSTOMER_COLUMNS = `id, email, name, phone, description, metadata, created_at, updated_at`;
+const CUSTOMER_COLUMNS = `id, email, name, phone, description, metadata, id_document_type, id_document_number, created_at, updated_at`;
+
+function toIdDocument(r: CustomerRow): IdDocument | null {
+  // El CHECK customers_id_document_pair garantiza que van juntos.
+  if (r.id_document_type === null || r.id_document_number === null) return null;
+  return { type: r.id_document_type, number: r.id_document_number };
+}
 
 function toDto(r: CustomerRow): CustomerDto {
   return {
@@ -48,6 +60,7 @@ function toDto(r: CustomerRow): CustomerDto {
     phone: r.phone,
     description: r.description,
     metadata: r.metadata,
+    idDocument: toIdDocument(r),
     createdAt: r.created_at.toISOString(),
     updatedAt: r.updated_at.toISOString(),
   };
@@ -63,8 +76,9 @@ export class CustomerService {
     const input = CreateCustomerSchema.parse(rawInput);
     return withTenantTransaction(this.appPool, tenantId, async (c) => {
       const res = await c.query<CustomerRow>(
-        `INSERT INTO customers (tenant_id, email, name, phone, description, metadata)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO customers (tenant_id, email, name, phone, description, metadata,
+                                id_document_type, id_document_number)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING ${CUSTOMER_COLUMNS}`,
         [
           tenantId,
@@ -73,6 +87,8 @@ export class CustomerService {
           input.phone ?? null,
           input.description ?? null,
           JSON.stringify(input.metadata ?? {}),
+          input.id_document?.type ?? null,
+          input.id_document?.number ?? null,
         ]
       );
       return toDto(res.rows[0]!);
@@ -127,6 +143,13 @@ export class CustomerService {
         values.push(JSON.stringify(input.metadata));
         sets.push(`metadata = $${values.length}::jsonb`);
       }
+      if (input.id_document !== undefined) {
+        // Tipo y número se escriben SIEMPRE juntos (null quita ambos).
+        values.push(input.id_document?.type ?? null);
+        sets.push(`id_document_type = $${values.length}`);
+        values.push(input.id_document?.number ?? null);
+        sets.push(`id_document_number = $${values.length}`);
+      }
       sets.push('updated_at = now()');
       const res = await c.query<CustomerRow>(
         `UPDATE customers SET ${sets.join(', ')}
@@ -156,8 +179,8 @@ export class CustomerService {
   /**
    * TM-05 (threat model §5) — derecho al olvido por PSEUDONIMIZACIÓN
    * (`data-classification.md`, clase PII): se SOBRESCRIBEN los campos PII
-   * (email/name/phone/description y la bolsa metadata, que puede llevar PII
-   * libre) y la fila queda en baja lógica; el `id`, el tenant, `created_at` y
+   * (email/name/phone/description, el documento de identidad de #86 y la
+   * bolsa metadata, que puede llevar PII libre) y la fila queda en baja lógica; el `id`, el tenant, `created_at` y
    * toda FK entrante (checkout_sessions, payment_links, …) PERMANECEN — la
    * integridad contable no se toca (jamás se borra un asiento). IRREVERSIBLE.
    * Auditada en la MISMA transacción (riesgo alto). Idempotente: borrar de
@@ -173,6 +196,7 @@ export class CustomerService {
       const res = await c.query<{ id: string }>(
         `UPDATE customers
          SET email = NULL, name = NULL, phone = NULL, description = NULL,
+             id_document_type = NULL, id_document_number = NULL,
              metadata = '{"pii_erased": true}'::jsonb,
              deleted_at = COALESCE(deleted_at, now()),
              updated_at = now()

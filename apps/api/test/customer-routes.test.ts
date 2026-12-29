@@ -195,6 +195,87 @@ describe('GET + update + delete + aislamiento', () => {
   });
 });
 
+describe('id_document (#86 — cédula venezolana del cliente)', () => {
+  it('accepts the cédula as typed and returns it canonical; GET and list carry it', async () => {
+    const res = await createCustomer(keyA, {
+      name: 'Con cédula',
+      id_document: { type: 've_cedula', number: 'v 12.345.678' },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().id_document).toEqual({ type: 've_cedula', number: 'V12345678' });
+    const id = res.json().id as string;
+
+    const got = await app.inject({
+      method: 'GET',
+      url: `/v1/customers/${id}`,
+      headers: auth(keyARead),
+    });
+    expect(got.json().id_document).toEqual({ type: 've_cedula', number: 'V12345678' });
+
+    const list = await app.inject({ method: 'GET', url: '/v1/customers', headers: auth(keyA) });
+    const mine = (list.json().data as Array<{ id: string; id_document: unknown }>).find(
+      (c) => c.id === id
+    );
+    expect(mine?.id_document).toEqual({ type: 've_cedula', number: 'V12345678' });
+
+    // Sin documento: el campo existe y es null (contrato estable).
+    const plain = await createCustomer(keyA, { name: 'Sin cédula' });
+    expect(plain.json().id_document).toBeNull();
+  });
+
+  it.each([
+    [{ type: 've_cedula', number: '12345678' }],
+    [{ type: 've_cedula', number: 'V-12345678-9' }],
+    [{ type: 've_cedula', number: 'J-07013380-5' }],
+    [{ type: 'co_cc', number: '1020304050' }],
+    [{ type: 've_cedula' }],
+    [{ type: 've_cedula', number: 'V1', verified: true }],
+    ['V12345678'],
+  ])('rejects id_document %j with 400 validation_error and writes nothing', async (doc) => {
+    const before = await adminPool.query<{ n: string }>(
+      'SELECT COUNT(*)::text AS n FROM customers WHERE tenant_id = $1',
+      [orgA]
+    );
+    const res = await createCustomer(keyA, { name: 'Malo', id_document: doc });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe('validation_error');
+    const after = await adminPool.query<{ n: string }>(
+      'SELECT COUNT(*)::text AS n FROM customers WHERE tenant_id = $1',
+      [orgA]
+    );
+    expect(after.rows[0]!.n).toBe(before.rows[0]!.n);
+  });
+
+  it('update sets and clears it (null); the other tenant cannot touch it', async () => {
+    const id = (await createCustomer(keyA, { name: 'Update doc' })).json().id as string;
+    const set = await app.inject({
+      method: 'POST',
+      url: `/v1/customers/${id}`,
+      headers: auth(keyA),
+      payload: { id_document: { type: 've_cedula', number: 'E-8.123.456' } },
+    });
+    expect(set.statusCode).toBe(200);
+    expect(set.json().id_document).toEqual({ type: 've_cedula', number: 'E8123456' });
+
+    const foreign = await app.inject({
+      method: 'POST',
+      url: `/v1/customers/${id}`,
+      headers: auth(keyB),
+      payload: { id_document: null },
+    });
+    expect(foreign.statusCode).toBe(404);
+
+    const cleared = await app.inject({
+      method: 'POST',
+      url: `/v1/customers/${id}`,
+      headers: auth(keyA),
+      payload: { id_document: null },
+    });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().id_document).toBeNull();
+  });
+});
+
 describe('POST /v1/customers/:id/erase (TM-05 — derecho al olvido)', () => {
   it('pseudonymizes PII irreversibly, keeps the row, audits, and is idempotent', async () => {
     const created = await createCustomer(keyA, {
@@ -203,8 +284,10 @@ describe('POST /v1/customers/:id/erase (TM-05 — derecho al olvido)', () => {
       phone: '+57 300 111 2233',
       description: 'cliente VIP',
       metadata: { nickname: 'olvi' },
+      id_document: { type: 've_cedula', number: 'V-19.876.543' },
     });
     const id = created.json().id as string;
+    expect(created.json().id_document).toEqual({ type: 've_cedula', number: 'V19876543' });
 
     const erased = await app.inject({
       method: 'POST',
@@ -238,7 +321,8 @@ describe('POST /v1/customers/:id/erase (TM-05 — derecho al olvido)', () => {
     // La PII original no existe en NINGUNA columna de la fila.
     const leak = await adminPool.query<{ n: string }>(
       `SELECT COUNT(*)::text AS n FROM customers
-       WHERE id = $1 AND (customers::text ILIKE '%olvidable%' OR customers::text LIKE '%300 111%')`,
+       WHERE id = $1 AND (customers::text ILIKE '%olvidable%' OR customers::text LIKE '%300 111%'
+                          OR customers::text LIKE '%19876543%')`,
       [id]
     );
     expect(leak.rows[0]!.n).toBe('0');

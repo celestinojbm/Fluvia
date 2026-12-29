@@ -41,19 +41,12 @@ const ENTRIES: ReconciliationEntry[] = [
 describe('ReconciliationList', () => {
   it('lists reports linking to detail, and shows the empty state', () => {
     const { rerender } = render(
-      <ReconciliationList
-        reports={[REPORT]}
-        orgId="o1"
-        locale="es"
-        signOutHref="/logout"
-      />
+      <ReconciliationList reports={[REPORT]} orgId="o1" locale="es" signOutHref="/logout" />
     );
     const link = screen.getByRole('link', { name: /rep_abcd/ });
     expect(link.getAttribute('href')).toBe('/o/o1/reconciliation/rep_abcdef123456');
 
-    rerender(
-      <ReconciliationList reports={[]} orgId="o1" locale="es" signOutHref="/logout" />
-    );
+    rerender(<ReconciliationList reports={[]} orgId="o1" locale="es" signOutHref="/logout" />);
     expect(screen.getByText('Sin reportes de liquidación.')).toBeInTheDocument();
   });
 });
@@ -70,10 +63,11 @@ describe('ReconciliationDetail', () => {
       />
     );
     // Resumen: conciliados=3, falta en el ledger=2.
-    expect(screen.getByText('Conciliados').previousSibling?.textContent).toBe('3');
+    const matched = screen.getByText('Conciliados', { selector: '.recon-label' });
+    expect(matched.previousSibling?.textContent).toBe('3');
     expect(screen.getByText('missing_in_ledger')).toBeInTheDocument();
     // Monto del proveedor formateado (COP).
-    expect(screen.getByText('$ 15.000')).toBeInTheDocument();
+    expect(screen.getByText('$ 150,00')).toBeInTheDocument();
   });
 
   it('shows each side of a currency_mismatch in its own currency (#84)', () => {
@@ -95,7 +89,10 @@ describe('ReconciliationDetail', () => {
         signOutHref="/logout"
       />
     );
-    expect(screen.getByText('Currency mismatch').previousSibling?.textContent).toBe('4');
+    // El mismo texto está también en el filtro del CSV.
+    expect(
+      screen.getByText('Currency mismatch', { ignore: 'option' }).previousSibling?.textContent
+    ).toBe('4');
     expect(screen.getByText('$100.00')).toBeInTheDocument();
     expect(screen.getByText(/VES\s?100\.00/)).toBeInTheDocument();
   });

@@ -72,6 +72,9 @@ export function OnboardingWizard({
   const [merchantName, setMerchantName] = useState(initialMerchant?.name ?? '');
   const [country, setCountry] = useState(initialMerchant?.country ?? 'CO');
   const [currency, setCurrency] = useState(initialMerchant?.defaultCurrency ?? 'COP');
+  // #86: el RIF solo se pide (y solo viaja) para comercios de Venezuela.
+  const [taxId, setTaxId] = useState(initialMerchant?.taxId ?? '');
+  const isVe = country === 'VE';
   // #92: sin valor por defecto: `none` preseleccionado sería una declaración
   // falsa por omisión. El submit nativo exige elegir (radio `required`).
   const [affiliation, setAffiliation] = useState<StateAffiliationOption | ''>(
@@ -147,6 +150,7 @@ export function OnboardingWizard({
           country,
           defaultCurrency: currency,
           stateAffiliation: affiliation,
+          ...(isVe ? { taxId } : {}),
         }),
       });
       if (res.status === 201 || res.status === 200) {
@@ -295,6 +299,25 @@ export function OnboardingWizard({
           <p className="hint" id="merchant-country-hint">
             {t.merchantCountryHint}
           </p>
+
+          {isVe && (
+            <>
+              <label htmlFor="merchant-tax-id">{t.merchantTaxIdLabel}</label>
+              <input
+                id="merchant-tax-id"
+                type="text"
+                required
+                maxLength={20}
+                autoComplete="off"
+                aria-describedby="merchant-tax-id-hint"
+                value={taxId}
+                onChange={(e) => setTaxId(e.target.value)}
+              />
+              <p className="hint" id="merchant-tax-id-hint">
+                {t.merchantTaxIdHint}
+              </p>
+            </>
+          )}
 
           <label htmlFor="merchant-currency">{t.merchantCurrencyLabel}</label>
           <select

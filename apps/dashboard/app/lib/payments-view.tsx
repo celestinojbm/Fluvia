@@ -2,6 +2,7 @@ import { formatAmount, MESSAGES, type Locale } from '../messages';
 import type { CheckoutSession, PaymentIntent, Refund, TimelineKind } from './api';
 import { paymentTimeline } from './api';
 import { CreateRefundForm } from './payment-actions';
+import { RangeExportForm } from './export-form';
 
 /**
  * Vistas de pagos (F6.5A) — presentación pura (server components, renderizables
@@ -43,6 +44,8 @@ export function PaymentsList({
           {t.signOut}
         </a>
       </header>
+
+      <RangeExportForm orgId={orgId} resource="payment-intents" locale={locale} />
 
       <section className="card">
         {intents.length === 0 ? (

@@ -76,6 +76,15 @@ interface Messages {
   disputeEvidenceSubmitted: string;
   backToDashboard: string;
   sandboxNotice: string;
+  // export CSV (F6.5D)
+  exportTitle: string;
+  exportCsv: string;
+  exportFrom: string;
+  exportTo: string;
+  exportAll: string;
+  exportBadRange: string;
+  exportTooLarge: string;
+  exportFailed: string;
   // casos operativos + ajustes (F4-03c-ii)
   cases: string;
   casesTitle: string;
@@ -154,6 +163,16 @@ interface Messages {
   resultSuccess: string;
   resultFailure: string;
   olderEvents: string;
+  eventsNoMatch: string;
+  eventsLoadFailed: string;
+  auditFilterTitle: string;
+  auditFilterActor: string;
+  auditFilterFrom: string;
+  auditFilterTo: string;
+  auditFilterApply: string;
+  auditFilterClear: string;
+  auditFilterByActor: string;
+  auditFilterInvalid: string;
   // superficie de pagos (F6.5A) — solo lectura por sesión
   payments: string;
   paymentsTitle: string;
@@ -323,6 +342,8 @@ interface Messages {
   merchantNameLabel: string;
   merchantCountryLabel: string;
   merchantCountryHint: string;
+  merchantTaxIdLabel: string;
+  merchantTaxIdHint: string;
   merchantCurrencyLabel: string;
   // #92: declaración de afiliación estatal (obligatoria, sin default)
   merchantAffiliationLegend: string;
@@ -422,6 +443,15 @@ export const MESSAGES: Record<Locale, Messages> = {
     disputeEvidenceSubmitted: 'Evidencia enviada — en revisión por el banco.',
     backToDashboard: '← Volver al panel',
     sandboxNotice: 'Entorno de pruebas — no se mueve dinero real.',
+    exportTitle: 'Exportar a CSV',
+    exportCsv: 'Exportar CSV',
+    exportFrom: 'Desde (UTC)',
+    exportTo: 'Hasta, incluido (UTC)',
+    exportAll: 'Todas',
+    exportBadRange: 'El filtro no es válido. Revisa las fechas, vuelve atrás e inténtalo de nuevo.',
+    exportTooLarge:
+      'La exportación tiene demasiadas filas y no se generó, para no darte un archivo incompleto. Vuelve atrás, acota el filtro e inténtalo de nuevo.',
+    exportFailed: 'No se pudo generar la exportación. Vuelve atrás e inténtalo de nuevo.',
     cases: 'Casos',
     casesTitle: 'Casos operativos',
     casesEmpty: 'Sin casos operativos.',
@@ -456,7 +486,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     resolutionLabel: 'Nota de resolución',
     proposeTitle: 'Proponer ajuste',
     amountLabel: 'Monto',
-    amountHint: 'En unidades menores (p. ej. centavos; COP no tiene decimales).',
+    amountHint:
+      'En unidades menores: centavos en COP (100000 = $ 1.000,00); CLP y JPY no tienen decimales.',
     currencyLabel: 'Moneda',
     directionLabel: 'Dirección',
     reasonLabel: 'Motivo',
@@ -498,6 +529,16 @@ export const MESSAGES: Record<Locale, Messages> = {
     resultSuccess: 'Éxito',
     resultFailure: 'Fallo',
     olderEvents: 'Ver más antiguos →',
+    eventsNoMatch: 'Ningún evento coincide con los filtros.',
+    eventsLoadFailed: 'No se pudieron cargar los eventos. Esto no significa que no haya.',
+    auditFilterTitle: 'Filtrar eventos de auditoría',
+    auditFilterActor: 'ID del actor',
+    auditFilterFrom: 'Desde (día UTC)',
+    auditFilterTo: 'Hasta (día UTC, incluido)',
+    auditFilterApply: 'Filtrar',
+    auditFilterClear: 'Quitar filtros',
+    auditFilterByActor: 'Ver solo los eventos de este actor',
+    auditFilterInvalid: 'No se buscó nada. Revisa estos filtros:',
     payments: 'Pagos',
     paymentsTitle: 'Pagos (payment intents)',
     paymentsEmpty: 'Sin pagos.',
@@ -537,7 +578,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     createRefundTitle: 'Crear reembolso',
     createRefundAction: 'Crear reembolso',
     refundAmountHint:
-      'En unidades menores (COP no tiene decimales). Déjalo vacío para reembolsar todo lo restante.',
+      'En unidades menores (centavos: 100000 = $ 1.000,00 COP). Déjalo vacío para reembolsar todo lo restante.',
     confirmRefundText: '¿Confirmar el reembolso por',
     amountFullRemaining: 'todo lo restante?',
     refundCreated: 'Reembolso creado ✓',
@@ -669,6 +710,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     merchantNameLabel: 'Nombre del comercio',
     merchantCountryLabel: 'País (código ISO de 2 letras)',
     merchantCountryHint: 'Ej.: CO',
+    merchantTaxIdLabel: 'RIF del comercio',
+    merchantTaxIdHint: 'Obligatorio en Venezuela. Ej.: J-12345678-9, con el dígito final.',
     merchantCurrencyLabel: 'Moneda predeterminada',
     merchantAffiliationLegend: '¿El comercio pertenece a un Estado o a un gobierno?',
     merchantAffiliationOptions: {
@@ -776,6 +819,15 @@ export const MESSAGES: Record<Locale, Messages> = {
     disputeEvidenceSubmitted: 'Evidence submitted — under review by the bank.',
     backToDashboard: '← Back to dashboard',
     sandboxNotice: 'Test environment — no real money moves.',
+    exportTitle: 'Export to CSV',
+    exportCsv: 'Export CSV',
+    exportFrom: 'From (UTC)',
+    exportTo: 'To, inclusive (UTC)',
+    exportAll: 'All',
+    exportBadRange: 'The filter is not valid. Check the dates, go back and try again.',
+    exportTooLarge:
+      'The export has too many rows and was not generated, so you do not get an incomplete file. Go back, narrow the filter and try again.',
+    exportFailed: 'The export could not be generated. Go back and try again.',
     cases: 'Cases',
     casesTitle: 'Operational cases',
     casesEmpty: 'No operational cases.',
@@ -810,7 +862,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     resolutionLabel: 'Resolution note',
     proposeTitle: 'Propose adjustment',
     amountLabel: 'Amount',
-    amountHint: 'In minor units (e.g. cents; COP has no decimals).',
+    amountHint:
+      'In minor units: cents for COP (100000 = COP 1,000.00); CLP and JPY have no decimals.',
     currencyLabel: 'Currency',
     directionLabel: 'Direction',
     reasonLabel: 'Reason',
@@ -853,6 +906,16 @@ export const MESSAGES: Record<Locale, Messages> = {
     resultSuccess: 'Success',
     resultFailure: 'Failure',
     olderEvents: 'Older →',
+    eventsNoMatch: 'No events match the filters.',
+    eventsLoadFailed: 'Could not load the events. This does not mean there are none.',
+    auditFilterTitle: 'Filter audit events',
+    auditFilterActor: 'Actor ID',
+    auditFilterFrom: 'From (UTC day)',
+    auditFilterTo: 'To (UTC day, inclusive)',
+    auditFilterApply: 'Filter',
+    auditFilterClear: 'Clear filters',
+    auditFilterByActor: 'Show only events by this actor',
+    auditFilterInvalid: 'Nothing was searched. Check these filters:',
     payments: 'Payments',
     paymentsTitle: 'Payments (payment intents)',
     paymentsEmpty: 'No payments.',
@@ -891,7 +954,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     copyError: 'Could not copy.',
     createRefundTitle: 'Create refund',
     createRefundAction: 'Create refund',
-    refundAmountHint: 'In minor units (COP has no decimals). Leave empty to refund all remaining.',
+    refundAmountHint:
+      'In minor units (cents: 100000 = COP 1,000.00). Leave empty to refund all remaining.',
     confirmRefundText: 'Confirm the refund for',
     amountFullRemaining: 'all remaining?',
     refundCreated: 'Refund created ✓',
@@ -1023,6 +1087,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     merchantNameLabel: 'Merchant name',
     merchantCountryLabel: 'Country (2-letter ISO code)',
     merchantCountryHint: 'E.g. CO',
+    merchantTaxIdLabel: 'Merchant RIF (Venezuelan tax ID)',
+    merchantTaxIdHint: 'Required in Venezuela. E.g. J-12345678-9, including the last digit.',
     merchantCurrencyLabel: 'Default currency',
     merchantAffiliationLegend: 'Is this merchant owned by a state or a government?',
     merchantAffiliationOptions: {
@@ -1074,17 +1140,43 @@ export function formatMinor(amountMinor: number | null, locale: Locale): string 
   }
 }
 
-const MINOR_UNIT_CURRENCIES = new Set(['COP', 'JPY', 'CLP']); // exponente 0
+/**
+ * Exponente ISO-4217 por moneda — espejo EXACTO de `CURRENCIES` en
+ * `@fluvia/money` (la fuente de verdad del motor). El test de paridad
+ * `currency-exponents.test.ts` falla si ambos divergen. COP usa exponente 2:
+ * `amount` 100000 = $ 1.000,00, igual que lo contabiliza el ledger.
+ */
+export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = {
+  USD: 2,
+  EUR: 2,
+  GBP: 2,
+  MXN: 2,
+  BRL: 2,
+  COP: 2,
+  VES: 2,
+  ARS: 2,
+  PEN: 2,
+  CLP: 0,
+  JPY: 0,
+};
+
+/** Moneda desconocida → 2 decimales (comportamiento previo del UI). */
+export function currencyExponent(currency: string): number {
+  return Object.prototype.hasOwnProperty.call(CURRENCY_EXPONENTS, currency)
+    ? (CURRENCY_EXPONENTS[currency] as number)
+    : 2;
+}
 
 /** Formatea unidades menores según la moneda y el locale (espeja apps/checkout). */
 export function formatAmount(amountMinor: number, currency: string, locale: Locale): string {
-  const zeroExponent = MINOR_UNIT_CURRENCIES.has(currency);
-  const value = zeroExponent ? amountMinor : amountMinor / 100;
+  const exponent = currencyExponent(currency);
+  const value = amountMinor / 10 ** exponent;
   try {
     return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'es-CO', {
       style: 'currency',
       currency,
-      minimumFractionDigits: zeroExponent ? 0 : 2,
+      minimumFractionDigits: exponent,
+      maximumFractionDigits: exponent,
     }).format(value);
   } catch {
     return `${value} ${currency}`;

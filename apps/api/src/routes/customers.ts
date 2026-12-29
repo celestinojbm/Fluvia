@@ -31,6 +31,7 @@ function publicCustomer(c: CustomerDto) {
     phone: c.phone,
     description: c.description,
     metadata: c.metadata,
+    id_document: c.idDocument,
     created_at: c.createdAt,
   };
 }
