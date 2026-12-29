@@ -698,9 +698,15 @@ export class WalletService {
     tenantId: string
   ): Promise<{ resolved: number; stillUncertain: number }> {
     const pending = await withProgramTx(this.appPool, tenantId, null, async (c) => {
-      const res = await c.query<{ id: string; consumer_id: string; interrupted: boolean }>(
+      const res = await c.query<{
+        id: string;
+        consumer_id: string;
+        interrupted: boolean;
+        stuck: boolean;
+      }>(
         `SELECT id, consumer_id,
-                status = 'processing' AND created_at < now() - interval '5 minutes' AS interrupted
+                status = 'processing' AND created_at < now() - interval '5 minutes' AS interrupted,
+                status = 'processing' AND created_at < now() - interval '24 hours' AS stuck
            FROM wallet_transfers WHERE tenant_id = $1 AND kind = 'withdrawal'
             AND status IN ('indeterminate', 'processing') ORDER BY created_at LIMIT 100`,
         [tenantId]
@@ -709,15 +715,16 @@ export class WalletService {
     });
     let resolved = 0;
     let still = 0;
-    for (const { id, consumer_id, interrupted } of pending) {
+    for (const { id, consumer_id, interrupted, stuck } of pending) {
       // `undefined`: el proveedor no contestó. No dice nada del retiro, así que
-      // una caída suya no convierte en incierto a ninguno.
+      // una caída suya no convierte en incierto a ninguno… salvo que lleve un
+      // día: entonces alguien tiene que saber que hay dinero retenido.
       const decision = await this.funding.queryWithdrawal(id).catch(() => undefined);
       if (!decision || decision.outcome === 'pending') {
         still++;
         // Ni resultado ni rastro en el proveedor pasados 5 minutos: el proceso
         // murió a medias. Sin caso, nadie sabría que hay dinero retenido.
-        if (decision === null && interrupted) {
+        if (decision === null ? interrupted : decision === undefined && stuck) {
           await withProgramTx(this.appPool, tenantId, null, (c) =>
             this.markWithdrawalUncertain(c, tenantId, id, consumer_id)
           );

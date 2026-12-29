@@ -216,6 +216,30 @@ describe('procesos interrumpidos', () => {
     expect(open.map((x) => x.subjectId)).not.toContain(t.id);
   });
 
+  it('si el proveedor lleva un día sin contestar, el dinero retenido sí llega a Operaciones', async () => {
+    const c = await newConsumer(h);
+    await fund(h, c.id, 80_000n);
+    const t = await h.s.wallet.withdraw(
+      h.program,
+      c.id,
+      { amount: 10_000n, currency: 'VES', destination: 'sim:pending', clientKey: key() },
+      c.actor
+    );
+    await h.ctx.admin.query(
+      `UPDATE wallet_transfers SET created_at = now() - interval '25 hours' WHERE id = $1`,
+      [t.id]
+    );
+    const provider = (h.s.wallet as unknown as { funding: FundingProviderAdapter }).funding;
+    const down = vi.spyOn(provider, 'queryWithdrawal').mockRejectedValue(new Error('timeout'));
+    try {
+      await h.s.wallet.resolveUncertainWithdrawals(h.program);
+    } finally {
+      down.mockRestore();
+    }
+    const open = await h.s.cases.list(h.program, { caseType: 'uncertain_withdrawal' });
+    expect(open.map((x) => x.subjectId)).toContain(t.id);
+  });
+
   it('una compra autorizada que caducó sin capturarse se informa como rechazada', async () => {
     const c = await newConsumer(h);
     await fund(h, c.id, 50_000n);
@@ -417,6 +441,37 @@ describe('eventos sin objeto', () => {
       ]
     );
     expect(await replay('network', late.id)).toBe('ignored_out_of_order');
+    expect(await bal(h, c.id)).toMatchObject({ available: 50_000n, held: 0n });
+  });
+
+  it('una autorización que falló no se aprueba en un reintento: la red ya recibió el fallo', async () => {
+    const c = await newConsumer(h);
+    await fund(h, c.id, 50_000n);
+    const card = await h.s.cards.issue(
+      h.program,
+      c.id,
+      { form: 'virtual', currency: 'VES' },
+      c.actor
+    );
+    const eventId = key('evt');
+    const down = vi
+      .spyOn(h.s.authorizations, 'authorize')
+      .mockRejectedValueOnce(new Error('conexión perdida'));
+    const r = await h.s.events.ingest(h.program, {
+      source: 'network',
+      eventId,
+      eventType: 'authorization.request',
+      payload: {
+        card_id: card.id,
+        amount: '15000',
+        currency: 'VES',
+        merchant_name: 'Farmacia',
+        network_ref: key('net'),
+      },
+    });
+    down.mockRestore();
+    expect(r.status).toBe('failed');
+    await h.s.events.retryUnmatched(h.program);
     expect(await bal(h, c.id)).toMatchObject({ available: 50_000n, held: 0n });
   });
 

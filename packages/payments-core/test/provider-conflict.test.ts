@@ -70,6 +70,20 @@ async function charge(org: string, merchantId: string, amount: bigint, token = '
   return { intentId: intent.id, attemptId, ref: row.rows[0]!.provider_ref! };
 }
 
+/** Espera a que alguien quede en cola por un bloqueo de fila. */
+async function waitingForLock() {
+  for (let i = 0; i < 200; i++) {
+    const r = await ctx.admin.query(
+      `SELECT 1 FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'
+          AND query LIKE '%payment_attempts%'`
+    );
+    if (r.rowCount) return;
+    await new Promise((ok) => setTimeout(ok, 25));
+  }
+  throw new Error('nadie espera el bloqueo');
+}
+
 const release = (org: string, merchantId: string, intentId: string, amount: bigint) =>
   posting.releaseSettlement({
     tenantId: org,
@@ -267,6 +281,83 @@ describe('el mismo cobro no se devuelve dos veces', () => {
     expect(d.status).toBe('open');
     expect(await cases(org)).toMatchObject([
       { subject_type: 'dispute', subject_id: d.id, discrepancy_status: 'dispute_exceeds_charge' },
+    ]);
+  });
+
+  it('una devolución pedida mientras el banco abre la disputa también queda señalada', async () => {
+    const { org, merchantId } = await shop();
+    const p = await charge(org, merchantId, 5_000n);
+    await release(org, merchantId, p.intentId, 5_000n);
+    const c = await ctx.app.connect();
+    let opening: Promise<unknown>;
+    try {
+      await c.query('BEGIN');
+      await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [org]);
+      await c.query(`SELECT 1 FROM payment_intents WHERE id = $1 FOR UPDATE`, [p.intentId]);
+      opening = disputes.open(org, {
+        merchantId,
+        amount: 5_000n,
+        currency: 'COP',
+        paymentAttemptId: p.attemptId,
+      });
+      await waitingForLock();
+      await c.query(
+        `INSERT INTO refunds (tenant_id, payment_intent_id, amount, currency, provider)
+         VALUES ($1, $2, 5000, 'COP', 'mock')`,
+        [org, p.intentId]
+      );
+      await c.query('COMMIT');
+    } finally {
+      c.release();
+    }
+    await opening;
+    expect(await cases(org)).toMatchObject([{ discrepancy_status: 'dispute_exceeds_charge' }]);
+  });
+
+  it('una devolución todavía sin enviar no sale si el banco ya disputó el cobro', async () => {
+    const { org, merchantId } = await shop();
+    const p = await charge(org, merchantId, 5_000n);
+    await release(org, merchantId, p.intentId, 5_000n);
+    const other = await charge(org, merchantId, 5_000n);
+    await release(org, merchantId, other.intentId, 5_000n);
+    const r = await beginRefund(org, p.intentId, 5_000n);
+    await disputes.open(org, {
+      merchantId,
+      amount: 5_000n,
+      currency: 'COP',
+      paymentAttemptId: p.attemptId,
+    });
+    await refunds.execute(org, r.id);
+    const row = await ctx.admin.query(`SELECT status, failure_code FROM refunds WHERE id = $1`, [
+      r.id,
+    ]);
+    expect(row.rows).toEqual([{ status: 'canceled', failure_code: 'charge_disputed' }]);
+    // La reserva no se hizo: el comercio conserva el dinero del otro cobro.
+    const q = await beginRefund(org, other.intentId, 5_000n);
+    await refunds.execute(org, q.id);
+    expect((await refunds.get(org, q.id)).status).toBe('succeeded');
+  });
+
+  it('el banco disputa un cobro que Fluvia tenía por fallido: se retiene y se señala', async () => {
+    const { org, merchantId } = await shop();
+    const paid = await charge(org, merchantId, 5_000n);
+    await release(org, merchantId, paid.intentId, 5_000n);
+    const lost = await charge(org, merchantId, 2_000n, 'tok_decline');
+    const { dispute, created } = await disputes.openFromProvider(org, {
+      merchantId,
+      amount: 2_000n,
+      currency: 'COP',
+      providerRef: `dp_${randomUUID()}`,
+      paymentAttemptId: lost.attemptId,
+    });
+    expect(created).toBe(true);
+    expect(dispute).toMatchObject({ status: 'open', paymentIntentId: null });
+    expect(await cases(org)).toMatchObject([
+      {
+        subject_type: 'dispute',
+        subject_id: dispute.id,
+        discrepancy_status: 'dispute_charge_mismatch',
+      },
     ]);
   });
 

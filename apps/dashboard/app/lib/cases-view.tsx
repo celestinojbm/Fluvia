@@ -50,6 +50,7 @@ const DISCREPANCY: Record<Locale, Record<string, string>> = {
     missing_at_provider: 'Está en el libro y no en el proveedor',
     second_charge_reference: 'El proveedor informa otro cargo por el mismo cobro',
     dispute_exceeds_charge: 'Se disputa un cobro que ya se había devuelto',
+    dispute_charge_mismatch: 'Se disputa un cobro que aquí no consta como cobrado',
   },
   en: {
     amount_mismatch: 'Amounts differ',
@@ -58,6 +59,7 @@ const DISCREPANCY: Record<Locale, Record<string, string>> = {
     missing_at_provider: 'In the ledger, not at the provider',
     second_charge_reference: 'The provider reports another charge for the same payment',
     dispute_exceeds_charge: 'Dispute on a charge that was already refunded',
+    dispute_charge_mismatch: 'Dispute on a charge not recorded as paid here',
   },
 };
 const OUTCOME: Record<Locale, Record<string, string>> = {

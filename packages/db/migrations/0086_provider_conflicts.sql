@@ -119,7 +119,8 @@ BEGIN
     -- Reportes sellados listos para conciliar. El lease evita doble proceso.
     -- El archivo del proveedor llega en una o varias entregas DESPUÉS de crear
     -- el reporte: se espera a que pasen 15 minutos sin líneas nuevas, y un día
-    -- entero si no ha llegado ninguna (entonces sí: el proveedor no liquidó).
+    -- entero si no ha llegado ninguna (entonces sí: el proveedor no liquidó). Un
+    -- reporte abierto antes de terminar su periodo espera desde el cierre.
     SELECT r.id, r.tenant_id, r.provider, r.currency, r.period_start, r.period_end
     FROM settlement_reports r
     CROSS JOIN LATERAL (
@@ -127,8 +128,8 @@ BEGIN
     ) act
     WHERE r.status = 'open' AND r.period_end <= now()
       AND CASE WHEN act.last_line IS NULL
-            THEN r.created_at <= now() - interval '24 hours'
-            ELSE act.last_line <= now() - interval '15 minutes' END
+            THEN GREATEST(r.created_at, r.period_end) <= now() - interval '24 hours'
+            ELSE GREATEST(act.last_line, r.period_end) <= now() - interval '15 minutes' END
     ORDER BY r.period_end
     FOR UPDATE OF r SKIP LOCKED
   ),

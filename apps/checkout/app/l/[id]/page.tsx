@@ -27,6 +27,8 @@ export default async function PaymentLinkPage({
   const { id } = await params;
   const { lang } = await searchParams;
   const target = await resolveLinkSession({ apiBase: API, linkId: id, lang });
-  if (target) redirect(target);
-  return <LinkUnavailable locale={normalizeLocale(lang)} />;
+  if (target && target !== 'retry') redirect(target);
+  const locale = normalizeLocale(lang);
+  const retryHref = `/l/${encodeURIComponent(id)}${locale === 'en' ? '?lang=en' : ''}`;
+  return <LinkUnavailable locale={locale} {...(target === 'retry' ? { retryHref } : {})} />;
 }

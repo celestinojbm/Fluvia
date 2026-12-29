@@ -150,7 +150,7 @@ export function registerPaymentLinkRoutes(
 
   // Plano PÚBLICO (sin API key): abrir el link genera una sesión de checkout.
   // Un link inexistente o deshabilitado da el mismo 404 (anti-enumeración).
-  const opens = perResource(limiter ?? new FixedWindowLimiter(), 'payment-link:open', 'id', 120);
+  const opens = perResource(limiter ?? new FixedWindowLimiter(), 'payment-link:open', 'id', 600);
   app.post('/v1/payment_links/:id/sessions', opens, async (req) => {
     const { id } = IdParam.parse(req.params);
     const session = await paymentLinkService.createSessionFromLink(id);

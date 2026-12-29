@@ -123,9 +123,12 @@ export function MenuClient({
       return;
     }
     const code = body?.error?.code;
-    // Sin respuesta la clave se conserva; un rechazo firme permite otro intento.
-    if (res.status < 500 && code !== 'idempotency_key_reuse') keyRef.current = null;
-    if (res.status === 409 || code === 'product_unavailable') router.refresh();
+    // Sin respuesta clara la clave se conserva (el pedido puede estar entrando);
+    // un rechazo firme permite otro intento.
+    const unsettled =
+      res.status >= 500 || code === 'processing_in_flight' || code === 'rate_limited';
+    if (!unsettled && code !== 'idempotency_key_reuse') keyRef.current = null;
+    if (!unsettled && (res.status === 409 || code === 'product_unavailable')) router.refresh();
     setError(
       code === 'conflict' || code === 'invalid_state_transition'
         ? 'El menú cambió. Lo actualizamos: revisa tu pedido y confírmalo de nuevo.'
@@ -135,8 +138,8 @@ export function MenuClient({
             ? 'Falta elegir una opción obligatoria.'
             : code === 'product_unavailable'
               ? 'Algo de tu pedido ya no está disponible.'
-              : res.status === 502
-                ? 'Sin respuesta. Toca «Confirmar» de nuevo: no se duplicará tu pedido.'
+              : unsettled
+                ? 'Sin respuesta todavía. Espera unos segundos y toca «Confirmar» de nuevo: no se duplicará tu pedido.'
                 : 'No pudimos crear el pedido. Pide ayuda al personal.'
     );
   }

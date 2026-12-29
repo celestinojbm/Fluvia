@@ -159,6 +159,8 @@ const ES: PosRefundMessages = {
   failureReasons: {
     insufficient_merchant_balance:
       'El comercio no tiene saldo disponible suficiente: los fondos de los cobros aún no se han liquidado. No se contactó al proveedor y nada se devolvió; el importe sigue disponible para devolver más adelante.',
+    charge_disputed:
+      'El banco abrió una disputa sobre este cobro: el comprador recibe el dinero por esa vía. No se contactó al proveedor y nada se devolvió.',
     provider_unavailable:
       'El proveedor de prueba no estaba disponible y no recibió la solicitud. Nada se devolvió; puedes intentarlo de nuevo.',
   },
@@ -280,6 +282,8 @@ const EN: PosRefundMessages = {
   failureReasons: {
     insufficient_merchant_balance:
       "The merchant does not have enough available balance: the charges' funds have not been settled yet. The provider was not contacted and nothing was refunded; the amount remains available to refund later.",
+    charge_disputed:
+      'The bank opened a dispute on this charge: the buyer gets the money that way. The provider was not contacted and nothing was refunded.',
     provider_unavailable:
       'The test provider was unavailable and did not receive the request. Nothing was refunded; you can try again.',
   },

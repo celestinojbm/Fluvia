@@ -49,7 +49,7 @@ describe('cerrar sesión', () => {
     const res = await DELETE(
       request('DELETE', { origin: 'http://panel.fluvia.test', 'x-fluvia-csrf': '1' })
     );
-    if (res.status === 200) expect(fn).toHaveBeenCalledTimes(1);
-    else expect(fn).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 });

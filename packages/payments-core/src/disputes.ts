@@ -115,6 +115,24 @@ export interface ResolveDisputeInput {
   providerRef?: string;
 }
 
+/**
+ * Lo cobrado que aún no se devolvió ni se está devolviendo por ninguna vía.
+ * El llamador ya bloqueó el intent en una sentencia ANTERIOR: calcularlo en la
+ * misma leería una foto previa a la espera del bloqueo.
+ */
+export async function unreturnedAmount(c: TxClient, intentId: string): Promise<bigint> {
+  const res = await c.query<{ remaining: string }>(
+    `SELECT (i.amount_captured - i.amount_refunded
+              - COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_intent_id = i.id
+                           AND r.status IN ('created', 'processing', 'indeterminate')), 0)
+              - COALESCE((SELECT SUM(d.amount) FROM disputes d WHERE d.payment_intent_id = i.id
+                           AND d.status IN ('open', 'under_review', 'lost')), 0))::text AS remaining
+       FROM payment_intents i WHERE i.id = $1`,
+    [intentId]
+  );
+  return BigInt(res.rows[0]!.remaining);
+}
+
 export class DisputeService {
   constructor(
     /** Pool con rol fluvia_app (RLS forzado). */
@@ -127,7 +145,11 @@ export class DisputeService {
    * transacción del asiento (`openDispute`). Pre-chequeo best-effort para un
    * error limpio; el guard AUD-P1-010 del motor es la protección atómica final.
    */
-  async open(tenantId: string, input: OpenDisputeInput): Promise<DisputeDto> {
+  async open(
+    tenantId: string,
+    input: OpenDisputeInput,
+    chargeMismatch = false
+  ): Promise<DisputeDto> {
     const amount = Money.of(input.amount.toString(), input.currency);
     const disputeId = randomUUID();
     const available = await this.availableBalance(tenantId, input.merchantId, input.currency);
@@ -143,9 +165,10 @@ export class DisputeService {
         sourceId: disputeId,
         amount,
         onPosted: async (client) => {
-          const charge = input.paymentAttemptId
-            ? await this.lockCharge(client, input, input.paymentAttemptId)
-            : null;
+          const charge =
+            input.paymentAttemptId && !chargeMismatch
+              ? await this.lockCharge(client, input, input.paymentAttemptId)
+              : null;
           const res = await client.query<DisputeRow>(
             `INSERT INTO disputes
                (id, tenant_id, merchant_id, amount, currency, reason, provider, provider_ref,
@@ -164,7 +187,8 @@ export class DisputeService {
               charge?.intentId ?? null,
             ]
           );
-          if (charge && input.amount > charge.remaining) {
+          const exceeds = charge !== null && input.amount > charge.remaining;
+          if (chargeMismatch || exceeds) {
             // El banco ya se llevó el dinero: la disputa se registra igual, pero
             // el comprador lo cobraría dos veces y alguien tiene que verlo.
             await recordProviderConflict(client, {
@@ -173,7 +197,7 @@ export class DisputeService {
               providerRef: input.providerRef ?? null,
               subjectType: 'dispute',
               subjectId: disputeId,
-              conflict: 'dispute_exceeds_charge',
+              conflict: chargeMismatch ? 'dispute_charge_mismatch' : 'dispute_exceeds_charge',
               amount: input.amount.toString(),
               currency: input.currency,
             });
@@ -210,7 +234,12 @@ export class DisputeService {
     const existing = await this.findByProviderRef(tenantId, provider, input.providerRef);
     if (existing) return { dispute: existing, created: false };
     try {
-      const dispute = await this.open(tenantId, { ...input, provider });
+      const dispute = await this.open(tenantId, { ...input, provider }).catch((err: unknown) => {
+        if (!(err instanceof DisputeChargeMismatchError)) throw err;
+        // El banco disputa un cobro que Fluvia no tiene por exitoso. El dinero
+        // ya está retenido: se registra sin vincular y alguien lo revisa.
+        return this.open(tenantId, { ...input, provider }, true);
+      });
       return { dispute, created: true };
     } catch (err) {
       // Carrera: otra apertura del mismo provider_ref ganó (unique index) o el
@@ -227,13 +256,8 @@ export class DisputeService {
     input: OpenDisputeInput,
     attemptId: string
   ): Promise<{ intentId: string; remaining: bigint }> {
-    const res = await c.query<{ id: string; remaining: string }>(
-      `SELECT i.id,
-              (i.amount_captured - i.amount_refunded
-                - COALESCE((SELECT SUM(r.amount) FROM refunds r WHERE r.payment_intent_id = i.id
-                             AND r.status IN ('created', 'processing', 'indeterminate')), 0)
-                - COALESCE((SELECT SUM(d.amount) FROM disputes d WHERE d.payment_intent_id = i.id
-                             AND d.status IN ('open', 'under_review', 'lost')), 0))::text AS remaining
+    const res = await c.query<{ id: string }>(
+      `SELECT i.id
          FROM payment_attempts a JOIN payment_intents i ON i.id = a.intent_id
         WHERE a.id = $1 AND a.status = 'succeeded' AND a.provider = $2
           AND i.merchant_id = $3 AND i.currency = $4
@@ -242,7 +266,7 @@ export class DisputeService {
     );
     const row = res.rows[0];
     if (!row) throw new DisputeChargeMismatchError();
-    return { intentId: row.id, remaining: BigInt(row.remaining) };
+    return { intentId: row.id, remaining: await unreturnedAmount(c, row.id) };
   }
 
   private async findByProviderRef(

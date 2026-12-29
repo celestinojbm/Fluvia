@@ -173,7 +173,8 @@ export function paramKey(prefix: string, param: string) {
   return (req: FastifyRequest): string | null => {
     const value = (req.params as Record<string, string | undefined> | null)?.[param];
     if (!value) return null;
-    return `${prefix}:#${createHash('sha256').update(value).digest('hex').slice(0, 24)}`;
+    // Un UUID vale igual en mayúsculas: sin normalizar, cada grafía abre un cupo.
+    return `${prefix}:#${createHash('sha256').update(value.toLowerCase()).digest('hex').slice(0, 24)}`;
   };
 }
 

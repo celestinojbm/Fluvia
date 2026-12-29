@@ -703,7 +703,7 @@ function BillPanel({
 
       {bill.closable_refunded ? (
         <VoidButton
-          label="Cerrar sin volver a cobrar lo devuelto…"
+          label={`Cerrar sin cobrar ${money(bill.total - bill.charged, bill.currency)} (devuelto)…`}
           confirmLabel="Cerrar cuenta"
           onVoid={(reason) => void call('close-refunded', { reason })}
         />

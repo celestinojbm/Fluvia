@@ -2,6 +2,7 @@ import { withTenantTransaction, type Pool } from '@fluvia/db';
 import { buildEnvelope } from '@fluvia/events';
 import { InsufficientBalanceError, type PostingService } from '@fluvia/ledger';
 import { Money } from '@fluvia/money';
+import { unreturnedAmount } from './disputes.js';
 import {
   InvalidStateTransitionError,
   PaymentIntentNotFoundError,
@@ -121,6 +122,9 @@ export interface CreateRefundInput {
   amount?: bigint;
   reason?: string;
 }
+
+/** Interno: revierte la reserva de una devolución que ya no cabe en el cobro. */
+class ChargeDisputedError extends Error {}
 
 export class RefundService {
   constructor(
@@ -280,14 +284,23 @@ export class RefundService {
           sourceId: refundId,
           amount,
           onPosted: async (client) => {
+            // El banco pudo disputar el cobro después de pedir la devolución:
+            // enviarla ahora le pagaría dos veces al comprador.
+            await client.query(`SELECT 1 FROM payment_intents WHERE id = $1 FOR UPDATE`, [
+              row.payment_intent_id,
+            ]);
+            if ((await unreturnedAmount(client, row.payment_intent_id)) < 0n) {
+              throw new ChargeDisputedError();
+            }
             await this.transitionRefund(client, refundId, 'processing', {});
           },
         });
       } catch (err) {
-        if (err instanceof InsufficientBalanceError) {
+        const disputed = err instanceof ChargeDisputedError;
+        if (disputed || err instanceof InsufficientBalanceError) {
           await withTenantTransaction(this.appPool, tenantId, (c) =>
             this.transitionRefund(c, refundId, 'canceled', {
-              failureCode: 'insufficient_merchant_balance',
+              failureCode: disputed ? 'charge_disputed' : 'insufficient_merchant_balance',
             })
           );
           return;

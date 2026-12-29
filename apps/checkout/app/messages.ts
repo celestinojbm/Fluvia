@@ -40,6 +40,7 @@ interface Messages {
   checkStatus: string;
   checking: string;
   notFound: string;
+  linkRetry: string;
   sandboxNotice: string;
 }
 
@@ -77,6 +78,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     checkStatus: 'Consultar estado',
     checking: 'Consultando…',
     notFound: 'Enlace de pago inválido o expirado.',
+    linkRetry: 'No pudimos abrir este cobro ahora mismo. No se te cobró nada.',
     sandboxNotice: 'Entorno de pruebas — no se mueve dinero real.',
   },
   en: {
@@ -113,6 +115,7 @@ export const MESSAGES: Record<Locale, Messages> = {
     checkStatus: 'Check status',
     checking: 'Checking…',
     notFound: 'Invalid or expired payment link.',
+    linkRetry: 'We could not open this payment right now. You were not charged.',
     sandboxNotice: 'Test environment — no real money moves.',
   },
 };

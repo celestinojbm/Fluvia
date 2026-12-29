@@ -603,6 +603,7 @@ describe('pedido sin nada que cobrar', () => {
       total: '3000',
       charged: '2700',
       refunded: '300',
+      written_off: '300',
       reason: 'cortesía por la demora',
     });
     expect(ev.rows[0]!.actor_id).toBe(cashier.userId);

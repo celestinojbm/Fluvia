@@ -50,7 +50,7 @@ const statuses = async (n: number, method: 'GET' | 'POST', url: string, payload?
 
 describe('límites del plano público', () => {
   it.each([
-    ['abrir un enlace de pago', 'POST', () => `/v1/payment_links/${randomUUID()}/sessions`, 120],
+    ['abrir un enlace de pago', 'POST', () => `/v1/payment_links/${randomUUID()}/sessions`, 600],
     [
       'confirmar un pago',
       'POST',
@@ -76,6 +76,14 @@ describe('límites del plano público', () => {
       expect((await statuses(1, method, other, payload))[0]).not.toBe(429);
     }
   );
+
+  it('escribir el identificador en mayúsculas no abre otro cupo', async () => {
+    const id = randomUUID();
+    const url = (x: string) => `/v1/checkout_sessions/${x}/confirm`;
+    const body = { payment_method_token: 'tok_x' };
+    await statuses(20, 'POST', url(id), body);
+    expect((await statuses(1, 'POST', url(id.toUpperCase()), body))[0]).toBe(429);
+  });
 
   it('muchos comensales siguiendo su pedido a la vez no se cortan entre sí', async () => {
     const got: number[] = [];

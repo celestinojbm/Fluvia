@@ -336,6 +336,35 @@ describe('ReconciliationWatchdog (F4-02)', () => {
     });
   });
 
+  it('la espera cuenta desde el cierre del periodo, no desde que se creó el reporte', async () => {
+    const org = await newTenant('RW-EARLY');
+    const merchant = await newMerchant(org);
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    await seedSucceededAttempt(org, merchant, 'rw_early_1', 7_000, hoursAgo(10));
+    await seedSucceededAttempt(org, merchant, 'rw_early_2', 8_000, hoursAgo(9));
+    const period = (start: number) =>
+      service.createReport(org, {
+        provider: 'mock',
+        currency: 'COP',
+        periodStart: hoursAgo(start),
+        periodEnd: hoursAgo(0.05),
+      });
+    // Creados días antes: uno sin líneas y otro con un adelanto a mitad de periodo.
+    const empty = await period(48);
+    const partial = await period(49);
+    await service.addLines(org, partial.id, [
+      { providerRef: 'rw_early_1', amount: 7_000n, settledAt: hoursAgo(10) },
+    ]);
+    await age(empty.id, '3 days');
+    await age(partial.id, '3 days');
+    await new ReconciliationWatchdog(workerPool).runOnce();
+    const st = await adminPool.query(
+      `SELECT status FROM settlement_reports WHERE id = ANY($1::uuid[])`,
+      [[empty.id, partial.id]]
+    );
+    expect(st.rows).toEqual([{ status: 'open' }, { status: 'open' }]);
+  });
+
   it('un día sin líneas cierra el reporte y señala lo que falta en el proveedor', async () => {
     const org = await newTenant('RW-NONE');
     const merchant = await newMerchant(org);

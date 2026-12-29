@@ -176,7 +176,7 @@ describe('pedido de sala', () => {
     );
     show(order({ status: 'bill_requested' }), bill({}));
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Cerrar sin volver a cobrar lo devuelto…' })
+      await screen.findByRole('button', { name: /Cerrar sin cobrar .*3,00.*\(devuelto\)/ })
     );
     await userEvent.type(screen.getByLabelText(/Motivo/), 'cortesía');
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar cuenta' }));

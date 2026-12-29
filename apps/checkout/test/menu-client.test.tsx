@@ -31,6 +31,29 @@ const view = (menu: PublicMenuItem[]) => (
   />
 );
 
+describe('pedido desde la mesa sin respuesta clara', () => {
+  it.each([
+    [409, 'processing_in_flight'],
+    [429, 'rate_limited'],
+  ])('%s %s: el reintento usa la misma clave y no duplica el pedido', async (status, code) => {
+    const fn = vi.fn((_u: string, _i?: RequestInit) =>
+      Promise.resolve(new Response(JSON.stringify({ error: { code } }), { status }))
+    );
+    vi.stubGlobal('fetch', fn);
+    render(view([item('a', 'Arepa', 500)]));
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar Arepa' }));
+    const add = screen.getAllByRole('button', { name: /Agregar/ });
+    await userEvent.click(add[add.length - 1]!);
+    await userEvent.click(screen.getByRole('button', { name: 'Revisar pedido' }));
+    await userEvent.click(screen.getByRole('button', { name: /Confirmar/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('no se duplicará');
+    await userEvent.click(screen.getByRole('button', { name: /Confirmar/ }));
+    await waitFor(() => expect(fn).toHaveBeenCalledTimes(2));
+    const [a, b] = fn.mock.calls.map(([, i]) => new Headers(i!.headers).get('idempotency-key'));
+    expect(b).toBe(a);
+  });
+});
+
 describe('pedido desde la mesa cuando cambia un precio', () => {
   it('recarga el menú, recalcula el pedido y confirma con otra clave', async () => {
     const fn = vi.fn((_u: string, _i?: RequestInit) =>
