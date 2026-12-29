@@ -58,6 +58,9 @@ describe('SignupForm', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Las contraseñas no coinciden.');
     await waitFor(() => expect(alert).toHaveFocus());
+    // El mismo error otra vez: el foco vuelve al aviso.
+    await userEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
     expect(fetchFn).not.toHaveBeenCalled();
   });
 

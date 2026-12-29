@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { clientCall, errorMessage } from './client-call';
 import { formatAmount } from './money-format';
 
@@ -89,10 +89,12 @@ export function ShopSettingsEditor({
   const { busy, run } = useRunner(canEdit);
   const id = (k: string) => `shop-${merchantId}-${k}`;
   const published = admin.directory?.visibility === 'published';
-  const show = (m: Msg) => {
-    setMsg(m);
-    requestAnimationFrame(() => msgRef.current?.focus());
-  };
+  // Tras el commit, cuando el aviso ya existe (con requestAnimationFrame el
+  // frame podía llegar antes y el foco se perdía). Cada aviso es un objeto nuevo.
+  useEffect(() => {
+    if (msg) msgRef.current?.focus();
+  }, [msg]);
+  const show = (m: Msg) => setMsg(m);
 
   const save = (nextEnabled: boolean) =>
     run(async () => {

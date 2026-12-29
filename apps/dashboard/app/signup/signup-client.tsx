@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FluviaLogo } from '../lib/brand';
 import { CSRF_HEADER, CSRF_HEADER_VALUE } from '../lib/csrf-header';
 import { MESSAGES, type Locale } from '../messages';
@@ -34,14 +34,22 @@ export function SignupForm({
   const [confirm, setConfirm] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<SignupError>(null);
+  const [errorSeq, setErrorSeq] = useState(0);
   const errorRef = useRef<HTMLParagraphElement>(null);
+
+  // Foco razonable tras el error: el lector de pantalla anuncia el alert y el
+  // foco queda sobre él (tabIndex=-1) para retomar el formulario. El efecto
+  // corre DESPUÉS del commit: con requestAnimationFrame el frame podía llegar
+  // antes de que existiera el alert y el foco se perdía. Depende de la cuenta de
+  // errores, no del tipo: repetir el mismo error vuelve a enfocarlo.
+  useEffect(() => {
+    if (errorSeq > 0) errorRef.current?.focus();
+  }, [errorSeq]);
 
   function showError(kind: Exclude<SignupError, null>) {
     setError(kind);
+    setErrorSeq((n) => n + 1);
     setPhase('idle');
-    // Foco razonable tras el error: el lector de pantalla anuncia el alert y
-    // el foco queda sobre él (tabIndex=-1) para retomar el formulario.
-    requestAnimationFrame(() => errorRef.current?.focus());
   }
 
   async function submit(e: React.FormEvent) {

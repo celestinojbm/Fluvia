@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { clientCall, errorMessage } from './client-call';
 
 export interface OwnProfile {
@@ -68,10 +68,12 @@ export function DirectoryEditor({
   const base = `/api/orgs/${encodeURIComponent(orgId)}/directory/profiles/${merchantId}`;
   const id = (k: string) => `dir-${merchantId}-${k}`;
 
-  const show = (m: typeof msg) => {
-    setMsg(m);
-    requestAnimationFrame(() => msgRef.current?.focus());
-  };
+  // Tras el commit, cuando el aviso ya existe (con requestAnimationFrame el
+  // frame podía llegar antes y el foco se perdía). Cada aviso es un objeto nuevo.
+  useEffect(() => {
+    if (msg) msgRef.current?.focus();
+  }, [msg]);
+  const show = (m: typeof msg) => setMsg(m);
 
   async function run(fn: () => Promise<void>) {
     if (lock.current || !canEdit) return;
