@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
-import { apiBase, login } from '../../lib/api';
+import { apiBase, login, revokeSession } from '../../lib/api';
 import { assertTrustedMutationRequest } from '../../lib/csrf';
 
 /**
  * Plano de sesión del dashboard (server-side). `POST` proxya el login a la API y,
  * si hay sesión, fija la cookie httpOnly `fluvia_session` (el token NUNCA llega
- * al JS del navegador). `DELETE` cierra sesión borrando la cookie.
+ * al JS del navegador). `DELETE` cierra sesión: la revoca en la
+ * API y borra la cookie.
  *
  * Ambos pasan por el guard CSRF ANTES de leer el body o tocar la cookie. Aquí no
  * se protege una sesión existente sino que NO se imponga otra (login-CSRF): sin
@@ -50,6 +51,7 @@ export async function DELETE(req: Request) {
   const rejected = assertTrustedMutationRequest(req);
   if (rejected) return rejected;
 
+  await revokeSession(req.headers.get('cookie'));
   const res = NextResponse.json({ ok: true });
   res.cookies.set(COOKIE, '', { httpOnly: true, path: '/', maxAge: 0 });
   return res;

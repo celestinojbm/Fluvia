@@ -491,7 +491,7 @@ function publicQuote(q: InstallmentQuote) {
   };
 }
 
-function publicBuyerView(v: BuyerInstallmentsView) {
+function publicBuyerView(v: BuyerInstallmentsView, simulation: boolean) {
   return {
     object: 'checkout_order',
     order: {
@@ -511,9 +511,9 @@ function publicBuyerView(v: BuyerInstallmentsView) {
     },
     installments: {
       simulated: true as const,
-      eligible: v.eligible,
+      eligible: simulation && v.eligible,
       ineligible_reason: v.ineligibleReason,
-      allowed_counts: v.allowedCounts,
+      allowed_counts: simulation ? v.allowedCounts : [],
       interval_days: INSTALLMENT_DEMO_TERMS.intervalDays,
       terms_version: INSTALLMENT_DEMO_TERMS.version,
       plan: v.plan ? publicPlan(v.plan) : null,
@@ -554,6 +554,8 @@ export interface CommerceRoutesOptions {
   summaryService: SummaryService;
   installmentService: InstallmentSandboxService;
   inventoryService: InventoryService;
+  /** Cuotas simuladas: solo local/test. Fuera, ni se ofrecen ni tienen ruta. */
+  sandboxSimulation: boolean;
 }
 
 export function registerCommerceRoutes(
@@ -567,6 +569,7 @@ export function registerCommerceRoutes(
     summaryService,
     installmentService,
     inventoryService,
+    sandboxSimulation,
   }: CommerceRoutesOptions
 ): void {
   const read = { preHandler: [security.session, security.org('payments:read')] };
@@ -990,6 +993,18 @@ export function registerCommerceRoutes(
     simulated: true,
   });
 
+  // ── Comprador (credencial: client_secret de SU checkout) ───────────────────
+  // Resumen del pedido (líneas) + opción de cuotas simulada + plan vigente.
+  // Un checkout sin pedido (venta de importe libre) ⇒ 404.
+  app.get('/v1/checkout_sessions/:id/order', async (req) => {
+    const { id } = SessionParam.parse(req.params);
+    const view = await installmentService.buyerView(id, clientSecretOf(req));
+    if (!view) throw new OrderNotFoundError();
+    return publicBuyerView(view, sandboxSimulation);
+  });
+
+  if (!sandboxSimulation) return;
+
   app.post(
     '/v1/organizations/:orgId/installment_plans/:id/simulate_decision',
     sell,
@@ -1024,16 +1039,6 @@ export function registerCommerceRoutes(
       return publicPlan(plan);
     }
   );
-
-  // ── Comprador (credencial: client_secret de SU checkout) ───────────────────
-  // Resumen del pedido (líneas) + opción de cuotas simulada + plan vigente.
-  // Un checkout sin pedido (venta de importe libre) ⇒ 404.
-  app.get('/v1/checkout_sessions/:id/order', async (req) => {
-    const { id } = SessionParam.parse(req.params);
-    const view = await installmentService.buyerView(id, clientSecretOf(req));
-    if (!view) throw new OrderNotFoundError();
-    return publicBuyerView(view);
-  });
 
   app.post('/v1/checkout_sessions/:id/installments/quote', async (req) => {
     const { id } = SessionParam.parse(req.params);

@@ -27,7 +27,7 @@ import {
   type VenueService,
 } from '@fluvia/commerce';
 import { hasPermission, type Role } from '@fluvia/identity';
-import { FixedWindowLimiter, ipKey, rateLimit, type RateLimiter } from '../rate-limit.js';
+import { FixedWindowLimiter, perResource, type RateLimiter } from '../rate-limit.js';
 import type { Security } from '../security.js';
 
 /**
@@ -364,16 +364,10 @@ export function registerDiningRoutes(app: FastifyInstance, o: DiningRoutesOption
   const requireModule = (req: FastifyRequest, m: BusinessModule) =>
     biz.requireModule(tenant(req), m);
   const limiter = o.limiter ?? new FixedWindowLimiter();
-  const publicRead = {
-    preHandler: rateLimit(limiter, [
-      { keyOf: ipKey('dining:public:ip'), rule: { max: 300, windowMs: 60_000 } },
-    ]),
-  };
-  const publicWrite = {
-    preHandler: rateLimit(limiter, [
-      { keyOf: ipKey('dining:public-write:ip'), rule: { max: 20, windowMs: 60_000 } },
-    ]),
-  };
+  const tableRead = perResource(limiter, 'dining:table', 'token', 300);
+  const tableOrder = perResource(limiter, 'dining:table-order', 'token', 20);
+  const trackingRead = perResource(limiter, 'dining:tracking', 'tracking', 300);
+  const trackingWrite = perResource(limiter, 'dining:attention', 'tracking', 20);
   const base = '/v1/organizations/:orgId';
   const checkoutBase = (o.checkoutBaseUrl ?? 'https://checkout.fluvia.local').replace(/\/+$/, '');
   const menuUrl = (token: string) => `${checkoutBase}/m/${token}`;
@@ -994,7 +988,7 @@ export function registerDiningRoutes(app: FastifyInstance, o: DiningRoutesOption
     return { t, profile };
   };
 
-  app.get('/v1/public/tables/:token', publicRead, async (req) => {
+  app.get('/v1/public/tables/:token', tableRead, async (req) => {
     const { token } = z.object({ token: Token }).parse(req.params);
     const { t, profile } = await tableCtx(token);
     const menu = await venue.menu(t.tenantId, t.branchId);
@@ -1012,7 +1006,7 @@ export function registerDiningRoutes(app: FastifyInstance, o: DiningRoutesOption
     };
   });
 
-  app.post('/v1/public/tables/:token/orders', publicWrite, async (req, reply) => {
+  app.post('/v1/public/tables/:token/orders', tableOrder, async (req, reply) => {
     const { token } = z.object({ token: Token }).parse(req.params);
     const key = assertValidIdempotencyKey(req.headers['idempotency-key']);
     const body = z
@@ -1062,21 +1056,21 @@ export function registerDiningRoutes(app: FastifyInstance, o: DiningRoutesOption
     return reply.code(result.status).send(result.body);
   });
 
-  app.get('/v1/public/dining/orders/:tracking', publicRead, async (req) => {
+  app.get('/v1/public/dining/orders/:tracking', trackingRead, async (req) => {
     const { tracking } = z.object({ tracking: Token }).parse(req.params);
     const r = await dining.byTrackingToken(tracking);
     if (!r) throw new VenueNotFoundError('Order');
     return customerOrderView(r.order);
   });
 
-  app.get('/v1/public/dining/orders/:tracking/bill', publicRead, async (req) => {
+  app.get('/v1/public/dining/orders/:tracking/bill', trackingRead, async (req) => {
     const { tracking } = z.object({ tracking: Token }).parse(req.params);
     const r = await bills.forTracking(tracking);
     if (!r) throw new VenueNotFoundError('Bill');
     return customerBillView(r.bill);
   });
 
-  app.post('/v1/public/dining/orders/:tracking/attention', publicWrite, async (req) => {
+  app.post('/v1/public/dining/orders/:tracking/attention', trackingWrite, async (req) => {
     const { tracking } = z.object({ tracking: Token }).parse(req.params);
     if (!(await dining.requestAttention(tracking))) throw new VenueNotFoundError('Order');
     return { ok: true };

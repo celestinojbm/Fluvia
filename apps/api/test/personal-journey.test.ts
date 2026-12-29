@@ -24,6 +24,7 @@ const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
  * excedido y duplicados.
  */
 let app: FastifyInstance;
+let liveApp: FastifyInstance;
 let appPool: Pool;
 let authPool: Pool;
 let adminPool: Pool;
@@ -201,7 +202,15 @@ beforeAll(async () => {
       mfaPerIp: { max: 10_000, windowMs: 60_000 },
     },
   });
-  await app.ready();
+  liveApp = buildApp({
+    config: { ...config, env: 'production' },
+    appPool,
+    authPool,
+    authService: new AuthService(authPool),
+    identityService: new IdentityService(appPool),
+    apiKeyService: new ApiKeyService(appPool),
+  });
+  await Promise.all([app.ready(), liveApp.ready()]);
   const m = await adminPool.query<{ id: string }>(
     `INSERT INTO merchants (tenant_id, name, default_currency) VALUES ($1, 'Bodega La Esquina', 'VES') RETURNING id`,
     [merchantOrg]
@@ -233,8 +242,37 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
-  await app.close();
+  await Promise.all([app.close(), liveApp.close()]);
   await Promise.all([appPool.end(), authPool.end(), adminPool.end()]);
+});
+
+describe('fuera de local y pruebas', () => {
+  it('el cliente no elige su perfil de riesgo y nadie adelanta la fecha de mora', async () => {
+    const email = `real-${randomUUID().slice(0, 8)}@fluvia.test`;
+    const r = await liveApp.inject({
+      method: 'POST',
+      url: `/v1/personal/programs/${program}/register`,
+      payload: {
+        email,
+        password: 'una clave larga 123',
+        display_name: 'Cliente',
+        synthetic_risk_profile: 'A',
+      },
+    });
+    expect(r.statusCode).toBe(201);
+    const row = await adminPool.query<{ synthetic_risk_profile: string }>(
+      'SELECT synthetic_risk_profile FROM consumers WHERE id = $1',
+      [r.json().consumer_id]
+    );
+    expect(row.rows[0]!.synthetic_risk_profile).toBe('B');
+    for (const op of ['overdue', 'expire-authorizations']) {
+      const url = `/v1/programs/${program}/maintenance/${op}`;
+      const send = (payload: object) =>
+        liveApp.inject({ method: 'POST', url, headers: opOwner.headers, payload });
+      expect((await send({ as_of: '2099-01-01T00:00:00Z' })).statusCode).toBe(400);
+      expect((await send({})).statusCode).toBe(200);
+    }
+  });
 });
 
 describe('planos de autenticación separados', () => {

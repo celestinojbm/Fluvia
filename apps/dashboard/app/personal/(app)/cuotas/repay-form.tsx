@@ -10,8 +10,9 @@ export function RepayForm({
   currencies: string[];
   plans: { id: string; label: string; currency: string }[];
 }) {
-  const [key, setKey] = useState(newKey());
+  const [key] = useState(newKey());
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
   const [msg, setMsg] = useState<{ tone: string; text: string } | null>(null);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -29,7 +30,7 @@ export function RepayForm({
     });
     setBusy(false);
     if (r.kind !== 'ok') return setMsg({ tone: 'bad', text: personalError(r) });
-    setKey(newKey());
+    setSent(true);
     setMsg({
       tone: 'ok',
       text: 'Pago aplicado a tus cuotas (primero las vencidas, luego por fecha).',
@@ -73,7 +74,7 @@ export function RepayForm({
           {msg.text}
         </p>
       ) : null}
-      <button className="px-btn px-btn-credit" type="submit" disabled={busy}>
+      <button className="px-btn px-btn-credit" type="submit" disabled={busy || sent}>
         {busy ? 'Pagando…' : 'Pagar cuotas'}
       </button>
       <p className="px-muted" style={{ margin: 0 }}>

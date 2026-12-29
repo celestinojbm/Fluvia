@@ -15,6 +15,7 @@ import {
   type HostedCheckoutView,
 } from '@fluvia/payments-core';
 import type { Security } from '../security.js';
+import { FixedWindowLimiter, perResource, type RateLimiter } from '../rate-limit.js';
 
 /**
  * F3-05b — checkout sessions (plano de integración, API key). El comercio crea
@@ -53,6 +54,7 @@ export interface CheckoutSessionRoutesOptions {
   security: Security;
   idempotencyService: IdempotencyService;
   checkoutSessionService: CheckoutSessionService;
+  limiter?: RateLimiter;
 }
 
 function hostedView(v: HostedCheckoutView) {
@@ -97,7 +99,7 @@ function idempotencyKeyOf(req: FastifyRequest): string {
 
 export function registerCheckoutSessionRoutes(
   app: FastifyInstance,
-  { security, idempotencyService, checkoutSessionService }: CheckoutSessionRoutesOptions
+  { security, idempotencyService, checkoutSessionService, limiter }: CheckoutSessionRoutesOptions
 ): void {
   app.post(
     '/v1/checkout_sessions',
@@ -157,7 +159,11 @@ export function registerCheckoutSessionRoutes(
     return value;
   }
 
-  app.get('/v1/checkout_sessions/:id/status', async (req) => {
+  const limits = limiter ?? new FixedWindowLimiter();
+  const statusLimit = perResource(limits, 'checkout:status', 'id', 240);
+  const confirmLimit = perResource(limits, 'checkout:confirm', 'id', 20);
+
+  app.get('/v1/checkout_sessions/:id/status', statusLimit, async (req) => {
     const { id } = IdParam.parse(req.params);
     return hostedView(
       await checkoutSessionService.getByClientSecret(id, clientSecretOf(req as never))
@@ -167,7 +173,7 @@ export function registerCheckoutSessionRoutes(
   // Confirm ALOJADO (F3-05c-iii): la página del comprador envía el método de
   // pago y confirma, SIN API key (credencial = client_secret en header). El
   // estado final se refleja en la vista devuelta (y en GET :id/status).
-  app.post('/v1/checkout_sessions/:id/confirm', async (req) => {
+  app.post('/v1/checkout_sessions/:id/confirm', confirmLimit, async (req) => {
     const { id } = IdParam.parse(req.params);
     const body = z
       .object({ payment_method_token: z.string().min(1).max(100) })

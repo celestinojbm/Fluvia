@@ -12,6 +12,7 @@ import {
   type PaymentLinkSaleDto,
 } from '@fluvia/payments-core';
 import type { Security } from '../security.js';
+import { FixedWindowLimiter, perResource, type RateLimiter } from '../rate-limit.js';
 
 /**
  * F3-06 — payment links (plantilla "págame"). Gestión en el plano de
@@ -40,6 +41,7 @@ export interface PaymentLinkRoutesOptions {
   security: Security;
   idempotencyService: IdempotencyService;
   paymentLinkService: PaymentLinkService;
+  limiter?: RateLimiter;
 }
 
 export function publicLink(l: PaymentLinkDto) {
@@ -95,7 +97,7 @@ function idempotencyKeyOf(req: FastifyRequest): string {
 
 export function registerPaymentLinkRoutes(
   app: FastifyInstance,
-  { security, idempotencyService, paymentLinkService }: PaymentLinkRoutesOptions
+  { security, idempotencyService, paymentLinkService, limiter }: PaymentLinkRoutesOptions
 ): void {
   app.post(
     '/v1/payment_links',
@@ -148,7 +150,8 @@ export function registerPaymentLinkRoutes(
 
   // Plano PÚBLICO (sin API key): abrir el link genera una sesión de checkout.
   // Un link inexistente o deshabilitado da el mismo 404 (anti-enumeración).
-  app.post('/v1/payment_links/:id/sessions', async (req) => {
+  const opens = perResource(limiter ?? new FixedWindowLimiter(), 'payment-link:open', 'id', 120);
+  app.post('/v1/payment_links/:id/sessions', opens, async (req) => {
     const { id } = IdParam.parse(req.params);
     const session = await paymentLinkService.createSessionFromLink(id);
     return {

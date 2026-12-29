@@ -158,7 +158,7 @@ describe('LoginForm', () => {
   it('posts credentials to the session route handler', async () => {
     mock(200, { ok: true });
     // window.location.assign no está implementado en jsdom: lo silenciamos.
-    vi.stubGlobal('location', { assign: vi.fn() } as unknown as Location);
+    vi.stubGlobal('location', { reload: vi.fn(), assign: vi.fn() } as unknown as Location);
     render(<LoginForm locale="es" />);
     await userEvent.type(screen.getByLabelText('Correo electrónico'), 'a@b.co');
     await userEvent.type(screen.getByLabelText('Contraseña'), 'secret12');

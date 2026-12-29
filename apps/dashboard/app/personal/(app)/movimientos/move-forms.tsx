@@ -18,11 +18,14 @@ export function MoveForms({ currency, initial }: { currency: string; initial: st
   );
   const [key, setKey] = useState(newKey());
   const [busy, setBusy] = useState(false);
+  // Enviado: el botón no vuelve a armarse mientras la página se recarga.
+  const [sent, setSent] = useState(false);
   const [msg, setMsg] = useState<{ tone: 'ok' | 'bad' | 'warn' | 'info'; text: string } | null>(
     null
   );
 
   const choose = (a: Action) => {
+    if (busy || sent) return;
     setAction(a);
     setMsg(null);
     setKey(newKey());
@@ -84,7 +87,7 @@ export function MoveForms({ currency, initial }: { currency: string; initial: st
     setBusy(false);
     if (r && r.kind !== 'ok') setMsg({ tone: 'bad', text: personalError(r) });
     if (r && r.kind === 'ok') {
-      setKey(newKey());
+      setSent(true);
       setTimeout(() => window.location.reload(), 1600);
     }
   };
@@ -172,7 +175,7 @@ export function MoveForms({ currency, initial }: { currency: string; initial: st
               {msg.text}
             </p>
           ) : null}
-          <button className="px-btn px-btn-primary" type="submit" disabled={busy}>
+          <button className="px-btn px-btn-primary" type="submit" disabled={busy || sent}>
             {busy
               ? 'Procesando…'
               : action === 'ingresar'

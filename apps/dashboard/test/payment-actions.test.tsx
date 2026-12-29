@@ -87,6 +87,32 @@ describe('CreateRefundForm', () => {
     expect(bodyOf(fn.mock.calls[0]!)).toEqual({ payment_intent_id: 'pi_1' });
   });
 
+  it('sin respuesta: cancelar y volver a enviar conserva la clave, también si se corrige el importe', async () => {
+    const fn = vi.fn(() => Promise.reject(new TypeError('network')));
+    vi.stubGlobal('fetch', fn);
+    render(<CreateRefundForm orgId="o1" paymentIntentId="pi_1" currency="COP" locale="es" />);
+    const send = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Revisar devolución' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+      await screen.findByText(/No sabemos si la devolución se registró/);
+      await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    };
+    await userEvent.type(screen.getByLabelText('Monto'), '20000');
+    await send();
+    await send();
+    await userEvent.type(screen.getByLabelText('Monto'), '0');
+    await send();
+    const keys = fn.mock.calls.map(
+      (c) =>
+        ((c as unknown as [string, RequestInit])[1].headers as Record<string, string>)[
+          'idempotency-key'
+        ]
+    );
+    // El servidor rechaza la clave con otros datos: nunca una segunda devolución.
+    expect(new Set(keys).size).toBe(1);
+    expect(keys).toHaveLength(3);
+  });
+
   it('reads the amount in MAJOR units like the POS (USD 12,50 → 1250) and rejects bad input before confirming', async () => {
     const fn = mockFetch(201, { id: 're_1', object: 'refund' });
     vi.stubGlobal('location', { reload: vi.fn() } as unknown as Location);
