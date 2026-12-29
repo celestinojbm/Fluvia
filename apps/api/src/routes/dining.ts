@@ -49,7 +49,8 @@ const IdParams = OrgParam.extend({ id: z.string().uuid() });
 const LineParams = IdParams.extend({ lineId: z.string().uuid() });
 const Version = z.number().int().min(1);
 const Name = z.string().trim().min(1).max(80);
-const Reason = z.string().trim().min(3).max(200);
+/** Tope del motor (0059/0060): un motivo más largo se rechaza aquí, no como error interno. */
+const Reason = z.string().trim().min(3).max(140);
 const StationCode = z.string().regex(/^[a-z0-9_-]{1,24}$/);
 const MinorDelta = z.number().int().min(0).max(1_000_000_000);
 const Token = z.string().regex(/^[A-Za-z0-9_-]{20,64}$/);
@@ -291,11 +292,13 @@ export function publicBill(b: BillDto) {
       amount: n(a.amount),
       label: a.label,
       payment_link_id: a.paymentLinkId,
-      pay_url: a.voided || a.charge === 'charged' ? null : a.payUrl,
+      pay_url: a.voided || a.charge === 'charged' || a.charge === 'refunded' ? null : a.payUrl,
       voided: a.voided,
       void_reason: a.voidReason,
-      // Derivado de los intents en el servidor: none | failed | in_progress | charged.
+      // Derivado de los intents en el servidor:
+      // none | failed | in_progress | charged | refunded.
       charge: a.charge,
+      refunded: n(a.refunded),
       payment_intent_id: a.chargeIntentId,
       bill_line_ids: a.lineIds,
       created_at: a.createdAt,
@@ -752,6 +755,17 @@ export function registerDiningRoutes(app: FastifyInstance, o: DiningRoutesOption
     const b = z.object({ expected_version: Version }).strict().parse(req.body);
     return publicDiningOrder(
       await dining.requestBill(tenant(req), await access(req), id, b.expected_version)
+    );
+  });
+
+  app.post(`${orderPath}/cancel`, member, async (req) => {
+    const { id } = IdParams.parse(req.params);
+    const b = z.object({ expected_version: Version, reason: Reason }).strict().parse(req.body);
+    return publicDiningOrder(
+      await dining.cancelEmpty(tenant(req), await access(req), id, {
+        reason: b.reason,
+        expectedVersion: b.expected_version,
+      })
     );
   });
 

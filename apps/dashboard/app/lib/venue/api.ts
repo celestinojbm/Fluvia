@@ -177,7 +177,9 @@ export interface Bill {
     pay_url: string | null;
     voided: boolean;
     void_reason: string | null;
-    charge: 'none' | 'failed' | 'in_progress' | 'charged';
+    charge: 'none' | 'failed' | 'in_progress' | 'charged' | 'refunded';
+    /** Devuelto de lo cobrado: vuelve a contar como pendiente en la cuenta. */
+    refunded: number;
     payment_intent_id: string | null;
     bill_line_ids: string[];
   }>;
@@ -245,6 +247,7 @@ export const CHARGE_LABEL: Record<Bill['allocations'][number]['charge'], string>
   failed: 'Rechazado — se puede reintentar',
   in_progress: 'Cobro en curso o incierto',
   charged: 'Cobrado',
+  refunded: 'Devuelto',
 };
 
 /** Clave de idempotencia legible para el teléfono (sobrevive al reintento). */

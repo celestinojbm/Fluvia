@@ -104,11 +104,11 @@ Estados: `open`, `completed`, `expired`.
 ```mermaid
 stateDiagram-v2
     [*] --> open
-    open --> completed : intent con éxito
-    open --> expired : TTL vencido
+    open --> completed : intent cobrado
+    open --> expired : TTL vencido sin cobro en curso
 ```
 
-`completed` cuando el payment intent asociado tiene éxito; `expired` por TTL (Nivel C, default 24 h). Un comprador que cancela se redirige a `cancel_url` pero la sesión sigue `open` hasta expirar (puede reintentar) — no hay estado `canceled` explícito. Protección de doble submit: la confirmación es idempotente por sesión. Terminales: `completed`, `expired`. FSM hecha cumplir EN el motor (migración 0022); el disparo de completed/expired y sus eventos `checkout_session.*` llegan con el flujo alojado (F3-05c).
+`completed` cuando el payment intent asociado se cobra (también si luego se devuelve); `expired` por TTL (Nivel C, default 24 h), pero nunca con el cobro en curso (`processing`, `requires_action`, `authorized`, `partially_captured`): anunciar `checkout_session.expired` de un pago que después se confirma haría que el comercio soltara un pedido cobrado (0085). Un comprador que cancela se redirige a `cancel_url` pero la sesión sigue `open` hasta expirar (puede reintentar) — no hay estado `canceled` explícito. Protección de doble submit: la confirmación es idempotente por sesión. Terminales: `completed`, `expired`. FSM hecha cumplir EN el motor (migración 0022); el disparo de completed/expired y sus eventos `checkout_session.*` llegan con el flujo alojado (F3-05c).
 
 ## 6. Payout (F4-07 — recurso gestionado, money out)
 

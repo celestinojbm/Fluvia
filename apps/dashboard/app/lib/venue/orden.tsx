@@ -142,6 +142,9 @@ export function OrderWorkspace({
     setBusy(false);
   }
 
+  // Sin líneas vigentes no hay cuenta que pedir: se cancela y libera la mesa.
+  const empty = cart.length === 0 && order.lines.every((l) => l.voided);
+
   async function orderAction(path: string, body: Record<string, unknown> = {}) {
     setBusy(true);
     setMsg(null);
@@ -356,19 +359,27 @@ export function OrderWorkspace({
                   </select>
                 </label>
               ) : null}
-              <button
-                type="button"
-                className="fx-btn"
-                disabled={
-                  busy ||
-                  cart.length > 0 ||
-                  order.lines.some((l) => !l.voided && l.prep_status === 'draft')
-                }
-                onClick={() => void orderAction('request-bill')}
-                title="Envía primero lo pendiente a cocina"
-              >
-                Pedir la cuenta
-              </button>
+              {empty ? (
+                <VoidButton
+                  label="Cancelar pedido vacío…"
+                  confirmLabel="Cancelar pedido"
+                  onVoid={(reason) => void orderAction('cancel', { reason })}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="fx-btn"
+                  disabled={
+                    busy ||
+                    cart.length > 0 ||
+                    order.lines.some((l) => !l.voided && l.prep_status === 'draft')
+                  }
+                  onClick={() => void orderAction('request-bill')}
+                  title="Envía primero lo pendiente a cocina"
+                >
+                  Pedir la cuenta
+                </button>
+              )}
             </div>
           ) : null}
         </section>
@@ -395,13 +406,21 @@ export function OrderWorkspace({
   );
 }
 
-function VoidButton({ onVoid }: { onVoid: (reason: string) => void }) {
+function VoidButton({
+  onVoid,
+  label = 'Anular…',
+  confirmLabel = 'Confirmar anulación',
+}: {
+  onVoid: (reason: string) => void;
+  label?: string;
+  confirmLabel?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   if (!open)
     return (
       <button type="button" className="fx-btn fx-btn-sm fx-btn-ghost" onClick={() => setOpen(true)}>
-        Anular…
+        {label}
       </button>
     );
   return (
@@ -418,7 +437,7 @@ function VoidButton({ onVoid }: { onVoid: (reason: string) => void }) {
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           minLength={3}
-          maxLength={200}
+          maxLength={140}
           autoFocus
         />
       </label>
@@ -427,7 +446,7 @@ function VoidButton({ onVoid }: { onVoid: (reason: string) => void }) {
         className="fx-btn fx-btn-danger fx-btn-sm"
         disabled={reason.trim().length < 3}
       >
-        Confirmar anulación
+        {confirmLabel}
       </button>
     </form>
   );
@@ -770,7 +789,23 @@ function BillPanel({
               </span>
               <span className="vn-status" data-s={a.charge === 'charged' ? 'ready' : 'x'}>
                 {a.voided ? `Anulada: ${a.void_reason}` : CHARGE_LABEL[a.charge]}
+                {!a.voided && a.charge === 'charged' && a.refunded > 0
+                  ? ` · devuelto ${money(a.refunded, bill.currency)}`
+                  : ''}
               </span>
+              {!a.voided && a.charge === 'refunded' && bill.status === 'open' ? (
+                <span className="vn-alt" style={{ gridColumn: '1 / -1' }}>
+                  <button
+                    type="button"
+                    className="fx-btn fx-btn-sm fx-btn-ghost"
+                    onClick={() =>
+                      void call(`allocations/${a.id}/void`, { reason: 'Cobro devuelto' })
+                    }
+                  >
+                    Anular parte devuelta
+                  </button>
+                </span>
+              ) : null}
               {!a.voided && a.pay_url && (a.charge === 'none' || a.charge === 'failed') ? (
                 <span className="vn-alt" style={{ gridColumn: '1 / -1' }}>
                   <button

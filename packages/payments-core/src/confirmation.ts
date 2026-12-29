@@ -4,7 +4,9 @@ import { Money } from '@fluvia/money';
 import {
   InvalidStateTransitionError,
   PaymentIntentNotFoundError,
+  PaymentLinkInactiveError,
   SaleAlreadyChargedError,
+  isInactiveLinkViolation,
 } from './errors.js';
 import type { IntentStatus } from './fsm.js';
 import type { PaymentProvider } from './provider.js';
@@ -113,7 +115,10 @@ export class PaymentConfirmationService {
 
     let intent: PaymentIntentDto | undefined;
     for (const to of steps) {
-      intent = await this.intents.transitionIn(c, intentId, to);
+      intent = await this.intents.transitionIn(c, intentId, to).catch((err: unknown) => {
+        // El motor (0085) no deja arrancar un cobro sobre un link deshabilitado.
+        throw isInactiveLinkViolation(err) ? new PaymentLinkInactiveError() : err;
+      });
     }
 
     const attempt = await c.query<{ id: string }>(

@@ -174,6 +174,24 @@ describe('CheckoutClient', () => {
     expect(screen.queryByRole('button', { name: 'Pagar' })).toBeNull();
   });
 
+  it.each([
+    ['processing', 'Tu pago se está procesando'],
+    ['succeeded', 'Pago completado'],
+  ])(
+    'sesión vencida con el cobro %s: nunca dice «expiró» ni invita a pagar otra vez',
+    async (status, text) => {
+      mockFetch(() => ({
+        ...OPEN_VIEW,
+        status: 'expired',
+        payment_intent: { ...OPEN_VIEW.payment_intent, status },
+      }));
+      render(<CheckoutClient sessionId="s1" locale="es" />);
+      expect(await screen.findByTestId('status')).toHaveTextContent(text);
+      expect(screen.getByTestId('status')).not.toHaveTextContent('expiró');
+      expect(screen.queryByRole('button', { name: 'Pagar' })).toBeNull();
+    }
+  );
+
   it('a double submit sends a single confirm', async () => {
     let release: (v: unknown) => void = () => {};
     const confirmCalls: string[] = [];

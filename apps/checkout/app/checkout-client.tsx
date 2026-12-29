@@ -133,6 +133,7 @@ export function CheckoutClient({ sessionId, locale }: { sessionId: string; local
           ?.error?.code;
         if (
           code === 'sale_already_charged' ||
+          code === 'payment_link_inactive' ||
           code === 'installment_plan_active' ||
           code === 'order_cancelled'
         ) {
@@ -156,7 +157,8 @@ export function CheckoutClient({ sessionId, locale }: { sessionId: string; local
   // proveedor simulado lo resuelva; nunca se asume el desenlace.
   const pendingNow =
     phase === 'ready' &&
-    view?.status === 'open' &&
+    view !== null &&
+    view.status !== 'completed' &&
     (view.payment_intent.status === 'processing' || view.payment_intent.status === 'submitted');
   const pendingPolls = useRef(0);
   useEffect(() => {
@@ -218,11 +220,14 @@ export function CheckoutClient({ sessionId, locale }: { sessionId: string; local
   }
 
   const intentStatus = view.payment_intent.status;
-  const done = view.status === 'completed';
-  const expired = view.status === 'expired';
+  // Lo que pasó con el DINERO manda sobre el reloj de la sesión: a quien pagó
+  // (o tiene el pago en curso) nunca se le dice «expiró», porque pagaría otra vez.
+  const done =
+    view.status === 'completed' ||
+    ['succeeded', 'partially_refunded', 'refunded'].includes(intentStatus);
+  const pending = !done && (intentStatus === 'processing' || intentStatus === 'submitted');
+  const expired = view.status === 'expired' && !done && !pending;
   const failed = intentStatus === 'failed';
-  const pending =
-    view.status === 'open' && (intentStatus === 'processing' || intentStatus === 'submitted');
   const saleClosed = view.status === 'open' && !failed && !pending && view.sale_closed === true;
   const orderView = order.kind === 'ok' ? order.view : null;
   const plan = orderView?.installments.plan ?? null;

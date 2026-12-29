@@ -303,6 +303,31 @@ describe('entrega (rol webhook)', () => {
     respondWith = 200;
   });
 
+  it('un reclamo final que se interrumpió no queda pendiente para siempre: pasa a dead', async () => {
+    const endpoint = await service.create(
+      org,
+      { url: `${baseUrl}/crash`, events: ['payment_intent.failed'] },
+      UNAUDITED
+    );
+    await fanout(org, 'payment_intent.failed');
+    // El proceso murió tras reclamar el último intento (7) sin guardar resultado.
+    await ctx.admin.query(
+      `UPDATE webhook_events SET attempts = 7, next_attempt_at = now() - interval '1 minute'
+        WHERE endpoint_id = $1`,
+      [endpoint.id]
+    );
+    const hits = received.length;
+    await deliverer.runOnce();
+    const row = await ctx.admin.query<{ status: string; last_error: string | null }>(
+      `SELECT status, last_error FROM webhook_events WHERE endpoint_id = $1`,
+      [endpoint.id]
+    );
+    expect(row.rows[0]!.status).toBe('dead');
+    expect(row.rows[0]!.last_error).toMatch(/lease/);
+    // Sin reenviar: el resultado del último intento es desconocido.
+    expect(received.slice(hits).filter((r) => r.url === '/crash')).toHaveLength(0);
+  });
+
   it('a disabled endpoint kills its pending queue WITHOUT network attempts', async () => {
     received.length = 0;
     const endpoint = await service.create(

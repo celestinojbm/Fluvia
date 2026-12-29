@@ -57,6 +57,7 @@ const CHARGE: Record<string, string> = {
   failed: 'Pago rechazado — puedes reintentar',
   in_progress: 'Pago en confirmación',
   charged: 'Pagado',
+  refunded: 'Devuelto',
 };
 const money = (n: number, c: string) => formatAmount(n, c, 'es');
 

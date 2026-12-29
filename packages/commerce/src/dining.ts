@@ -447,6 +447,11 @@ export class DiningService {
       if ((drafts.rowCount ?? 0) > 0) {
         throw new DiningStateError('Send or remove unsent items before requesting the bill');
       }
+      // Sin nada que cobrar no hay cuenta que abrir y el pedido quedaría
+      // atrapado en `bill_requested`: se cancela (`cancelEmpty`).
+      if ((await this.totalIn(c, orderId)) <= 0n) {
+        throw new DiningStateError('Nothing to bill: cancel the empty order instead');
+      }
       await c.query(`UPDATE dining_orders SET status = 'bill_requested' WHERE id = $1`, [orderId]);
       await this.bumpIn(c, orderId);
       await this.event(
@@ -457,6 +462,49 @@ export class DiningService {
         null,
         'bill_requested',
         {},
+        access.userId
+      );
+      return this.getIn(c, orderId);
+    });
+  }
+
+  /**
+   * Cierra un pedido SIN nada vigente (mesa abierta por error, todo anulado) y
+   * libera la mesa. Con algo servido o por servir hay que anular antes sus
+   * líneas, que es lo que deja constancia de quién y por qué.
+   */
+  async cancelEmpty(
+    tenantId: string,
+    access: VenueAccess,
+    orderId: string,
+    input: { reason: string; expectedVersion: number }
+  ): Promise<DiningOrderDto> {
+    return withTenantTransaction(this.appPool, tenantId, async (c) => {
+      const o = await this.lockIn(c, orderId, input.expectedVersion);
+      assertVenue(access, 'bill:request', o.branch_id);
+      if (o.status !== 'open' && o.status !== 'bill_requested') {
+        throw new DiningStateError('Only open orders can be cancelled');
+      }
+      const live = await c.query(
+        `SELECT 1 FROM dining_order_lines WHERE order_id = $1 AND voided_at IS NULL LIMIT 1`,
+        [orderId]
+      );
+      if ((live.rowCount ?? 0) > 0) {
+        throw new DiningStateError('Void the remaining items before cancelling the order');
+      }
+      await c.query(
+        `UPDATE dining_orders SET status = 'cancelled', closed_at = now() WHERE id = $1`,
+        [orderId]
+      );
+      await this.bumpIn(c, orderId);
+      await this.event(
+        c,
+        tenantId,
+        o.branch_id,
+        orderId,
+        null,
+        'order_cancelled',
+        { reason: input.reason.trim() },
         access.userId
       );
       return this.getIn(c, orderId);

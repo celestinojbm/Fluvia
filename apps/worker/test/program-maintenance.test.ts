@@ -12,6 +12,7 @@ import {
   SqlProviderOperationStore,
   UncertainPaymentResolver,
   ZERO_FEE_SCHEDULE,
+  type PaymentProvider,
 } from '@fluvia/payments-core';
 import { createPersonalServices, type PersonalServices } from '@fluvia/personal';
 import { ProgramMaintenanceJob } from '../src/program-maintenance.js';
@@ -32,6 +33,15 @@ let intents: PaymentIntentService;
 let confirmation: PaymentConfirmationService;
 let refunds: RefundService;
 let posting: PostingService;
+let provider: MockPaymentProvider;
+
+const refOf = async (attemptId: string) =>
+  (
+    await ctx.admin.query<{ provider_ref: string }>(
+      `SELECT provider_ref FROM payment_attempts WHERE id = $1`,
+      [attemptId]
+    )
+  ).rows[0]!.provider_ref;
 
 beforeAll(async () => {
   ctx = await createTestContext();
@@ -48,7 +58,7 @@ beforeAll(async () => {
     [merchantOrg]
   );
   merchantId = m.rows[0]!.id;
-  const provider = new MockPaymentProvider(new SqlProviderOperationStore(ctx.app));
+  provider = new MockPaymentProvider(new SqlProviderOperationStore(ctx.app));
   intents = new PaymentIntentService(ctx.app);
   posting = new PostingService(new LedgerService(ctx.app), ctx.app);
   confirmation = new PaymentConfirmationService(
@@ -156,6 +166,91 @@ describe('mantenimiento del programa y de inciertos del comercio', () => {
       [r.id]
     );
     expect(refund.rows[0]!.status).toBe('succeeded');
+  });
+
+  it('un cobro asíncrono cuyo webhook nunca llega se consulta y se cierra', async () => {
+    const intent = await intents.create({
+      tenantId: merchantOrg,
+      merchantId,
+      amount: Money.of(7_000, 'VES'),
+    });
+    const { attemptId } = await withTenantTransaction(ctx.app, merchantOrg, (c) =>
+      confirmation.beginIn(c, merchantOrg, intent.id)
+    );
+    await confirmation.execute(merchantOrg, attemptId, 'tok_pse');
+    const st = async () =>
+      (
+        await ctx.admin.query<{ status: string }>(
+          `SELECT status FROM payment_attempts WHERE id = $1`,
+          [attemptId]
+        )
+      ).rows[0]!.status;
+    expect(await st()).toBe('submitted');
+
+    // El banco lo cobró; el aviso se perdió.
+    const asks: string[] = [];
+    const bank: PaymentProvider = {
+      name: provider.name,
+      submitPayment: (i) => provider.submitPayment(i),
+      queryPayment: async (id) => {
+        asks.push(id);
+        return { outcome: 'approved', providerRef: await refOf(attemptId) };
+      },
+    } as PaymentProvider;
+    const verifying = new ProgramMaintenanceJob(
+      ctx.worker,
+      p,
+      new UncertainPaymentResolver(ctx.app, bank, confirmation, refunds),
+      undefined,
+      { minUncertainAgeSeconds: 0 }
+    );
+    // Reciente: el webhook todavía puede llegar, no se consulta.
+    await verifying.runOnce();
+    expect(asks).not.toContain(attemptId);
+    expect(await st()).toBe('submitted');
+
+    await ctx.admin.query(
+      `UPDATE payment_attempts SET updated_at = now() - interval '2 hours' WHERE id = $1`,
+      [attemptId]
+    );
+    await verifying.runOnce();
+    expect(await st()).toBe('succeeded');
+  });
+
+  it('un cobro que no se puede asentar no bloquea al resto de la cola del comercio', async () => {
+    const mk = async (amount: number) => {
+      const i = await intents.create({
+        tenantId: merchantOrg,
+        merchantId,
+        amount: Money.of(amount, 'VES'),
+      });
+      const { attemptId } = await withTenantTransaction(ctx.app, merchantOrg, (c) =>
+        confirmation.beginIn(c, merchantOrg, i.id)
+      );
+      await confirmation.execute(merchantOrg, attemptId, 'tok_timeout');
+      return attemptId;
+    };
+    const broken = await mk(3_000);
+    const good = await mk(20_000);
+    await ctx.admin.query(
+      `UPDATE payment_attempts SET updated_at = now() - interval '1 day' WHERE id = $1`,
+      [broken]
+    );
+    const flaky = Object.create(confirmation) as PaymentConfirmationService;
+    flaky.resolveFromProvider = async (t, input) => {
+      if (input.attemptId === broken) throw new Error('fees exceed amount');
+      return confirmation.resolveFromProvider(t, input);
+    };
+    const resolver = new UncertainPaymentResolver(ctx.app, provider, flaky, refunds);
+    const out = await resolver.resolveTenant(merchantOrg);
+    expect(out.attempts).toMatchObject({ resolved: 1, failed: 1 });
+    const r = await ctx.admin.query<{ id: string; status: string }>(
+      `SELECT id, status FROM payment_attempts WHERE id = ANY($1::uuid[])`,
+      [[broken, good]]
+    );
+    const by = new Map(r.rows.map((x) => [x.id, x.status]));
+    expect(by.get(good)).toBe('succeeded');
+    expect(by.get(broken)).toBe('indeterminate');
   });
 
   it('el rol worker no lee tablas del programa (solo lista tenants por función definer)', async () => {

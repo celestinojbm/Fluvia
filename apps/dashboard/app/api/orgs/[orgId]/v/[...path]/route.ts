@@ -38,7 +38,7 @@ const ROUTES: Array<{ method: 'GET' | 'POST' | 'PUT'; re: RegExp }> = [
   {
     method: 'POST',
     re: new RegExp(
-      `^dining/orders/${U}/(lines|send|move|request-bill|decision|attention/clear|bill)$`
+      `^dining/orders/${U}/(lines|send|move|request-bill|cancel|decision|attention/clear|bill)$`
     ),
   },
   { method: 'GET', re: new RegExp(`^dining/orders/${U}/bill$`) },

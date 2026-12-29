@@ -91,6 +91,19 @@ export function isSingleChargeViolation(err: unknown): boolean {
   return e?.code === '23505' && e.constraint === 'payment_intents_single_charge_uq';
 }
 
+/** El link se deshabilitó con un checkout abierto: ese checkout ya no cobra (0085). */
+export class PaymentLinkInactiveError extends PaymentsCoreError {
+  constructor() {
+    super('This payment link is no longer active');
+  }
+}
+
+/** `FLUVIA_LINK_INACTIVE` del motor (0060 al crear el intent, 0085 al arrancar el cobro). */
+export function isInactiveLinkViolation(err: unknown): boolean {
+  const m = (err as { message?: unknown } | null)?.message;
+  return typeof m === 'string' && m.startsWith('FLUVIA_LINK_INACTIVE');
+}
+
 export class PaymentLinkNotFoundError extends PaymentsCoreError {
   constructor() {
     super('Payment link not found');

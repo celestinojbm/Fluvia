@@ -94,6 +94,13 @@ export class ProgramMaintenanceJob {
         const out = await this.merchantResolver.resolveTenant(tenant_id);
         r.paymentsResolved += out.attempts.resolved;
         r.refundsResolved += out.refunds.resolved;
+        for (const e of out.errors) {
+          r.failures += 1;
+          this.logger?.error(
+            { err: e.error, tenantId: tenant_id, kind: e.kind, id: e.id },
+            'verified outcome could not be applied — review this item'
+          );
+        }
       } catch (err) {
         r.failures += 1;
         this.logger?.error(

@@ -13,8 +13,10 @@ export interface VerificationActor {
 }
 
 export interface UncertainResolution {
-  attempts: { resolved: number; stillUncertain: number };
-  refunds: { resolved: number; stillUncertain: number };
+  attempts: { resolved: number; stillUncertain: number; failed: number };
+  refunds: { resolved: number; stillUncertain: number; failed: number };
+  /** Elementos cuya resolución falló aquí (no en el proveedor): requieren revisión. */
+  errors: { kind: 'payment_attempt' | 'refund'; id: string; error: string }[];
 }
 
 /**
@@ -42,7 +44,16 @@ export class UncertainPaymentResolver {
     return withTenantTransaction(this.appPool, tenantId, async (c) => {
       const a = await c.query<{ id: string; age: string }>(
         `SELECT id, EXTRACT(EPOCH FROM now() - updated_at)::bigint::text AS age FROM payment_attempts
-          WHERE tenant_id = $1 AND provider = $2 AND status = 'indeterminate'
+          WHERE tenant_id = $1 AND provider = $2
+            AND (status = 'indeterminate'
+                 -- Asíncrono sin webhook: mismo criterio que 0085.
+                 OR (status = 'submitted' AND updated_at < now() - interval '30 minutes'
+                     AND NOT EXISTS (
+                       SELECT 1 FROM uncertain_verifications v
+                        WHERE v.tenant_id = payment_attempts.tenant_id
+                          AND v.subject_type = 'payment_attempt'
+                          AND v.subject_id = payment_attempts.id
+                          AND v.checked_at > now() - interval '15 minutes')))
           ORDER BY updated_at LIMIT 200`,
         [tenantId, this.provider.name]
       );
@@ -69,20 +80,33 @@ export class UncertainPaymentResolver {
     by: VerificationActor | null = null
   ): Promise<UncertainResolution> {
     const out: UncertainResolution = {
-      attempts: { resolved: 0, stillUncertain: 0 },
-      refunds: { resolved: 0, stillUncertain: 0 },
+      attempts: { resolved: 0, stillUncertain: 0, failed: 0 },
+      refunds: { resolved: 0, stillUncertain: 0, failed: 0 },
+      errors: [],
     };
     const queue = await this.listUncertain(tenantId);
-    for (const { id } of queue.attempts) {
-      const r = await this.verifyAttempt(tenantId, id, by);
-      if (r.applied) out.attempts.resolved++;
-      else out.attempts.stillUncertain++;
-    }
-    for (const { id } of queue.refunds) {
-      const r = await this.verifyRefund(tenantId, id, by);
-      if (r.applied) out.refunds.resolved++;
-      else out.refunds.stillUncertain++;
-    }
+    // Uno a uno y aislados: un elemento que no se puede aplicar no debe dejar
+    // sin resolver al resto de la cola del comercio, pasada tras pasada.
+    const each = async (
+      kind: 'payment_attempt' | 'refund',
+      ids: { id: string }[],
+      tally: UncertainResolution['attempts'],
+      verify: (id: string) => Promise<{ applied: boolean }>
+    ) => {
+      for (const { id } of ids) {
+        try {
+          if ((await verify(id)).applied) tally.resolved++;
+          else tally.stillUncertain++;
+        } catch (err) {
+          tally.failed++;
+          out.errors.push({ kind, id, error: String(err).slice(0, 300) });
+        }
+      }
+    };
+    await each('payment_attempt', queue.attempts, out.attempts, (id) =>
+      this.verifyAttempt(tenantId, id, by)
+    );
+    await each('refund', queue.refunds, out.refunds, (id) => this.verifyRefund(tenantId, id, by));
     return out;
   }
 

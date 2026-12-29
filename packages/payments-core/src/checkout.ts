@@ -23,6 +23,21 @@ const INTENT_CONFIRMABLE: ReadonlySet<IntentStatus> = new Set<IntentStatus>([
   'requires_confirmation',
 ]);
 
+/** Cobrado: la sesión cumplió, aunque el importe se devolviera después. */
+const INTENT_CHARGED: ReadonlySet<IntentStatus> = new Set<IntentStatus>([
+  'succeeded',
+  'partially_refunded',
+  'refunded',
+]);
+
+/** El cobro arrancó y puede acabar cobrado: la sesión aún no puede darse por vencida. */
+const INTENT_IN_FLIGHT: ReadonlySet<IntentStatus> = new Set<IntentStatus>([
+  'processing',
+  'requires_action',
+  'authorized',
+  'partially_captured',
+]);
+
 /**
  * Checkout sessions (F3-05b) — el recurso: una sesión de checkout alojado
  * envuelve un payment_intent (y opcionalmente un customer). El comercio la
@@ -366,8 +381,9 @@ export class CheckoutSessionService {
 
   /**
    * Avance perezoso e idempotente del estado bajo lock de la sesión: open ->
-   * completed (intent succeeded) | expired (TTL vencido). Solo transiciona una
-   * vez; una segunda consulta ve el estado terminal sin re-emitir.
+   * completed (intent cobrado, aunque luego se devolviera) | expired (TTL
+   * vencido sin cobro en curso). Solo transiciona una vez; una segunda consulta
+   * ve el estado terminal sin re-emitir. Mismo criterio que el barrido (0085).
    */
   private async syncStatusIn(
     c: TxClient,
@@ -406,7 +422,7 @@ export class CheckoutSessionService {
 
     let status = row.status;
     if (status === 'open') {
-      if (row.intent_status === 'succeeded') {
+      if (INTENT_CHARGED.has(row.intent_status as IntentStatus)) {
         await c.query(
           `UPDATE checkout_sessions SET status = 'completed', completed_at = now(), updated_at = now()
            WHERE id = $1`,
@@ -414,7 +430,7 @@ export class CheckoutSessionService {
         );
         status = 'completed';
         await this.emit(c, tenantId, sessionId, row.payment_intent_id, 'completed');
-      } else if (row.expired_now) {
+      } else if (row.expired_now && !INTENT_IN_FLIGHT.has(row.intent_status as IntentStatus)) {
         await c.query(
           `UPDATE checkout_sessions SET status = 'expired', updated_at = now() WHERE id = $1`,
           [sessionId]

@@ -37,6 +37,7 @@ export {
   RefundAmountExceedsRemainingError,
   RefundNotFoundError,
   SettlementAmountOutOfRangeError,
+  PaymentLinkInactiveError,
   SaleAlreadyChargedError,
   SaleReleaseUnverifiedError,
   isSaleReleaseUnverified,

@@ -218,6 +218,11 @@ export const ERROR_CATALOG = {
     type: 'conflict_error',
     message: 'This sale already has a payment in progress or completed',
   },
+  payment_link_inactive: {
+    status: 409,
+    type: 'conflict_error',
+    message: 'This payment link is no longer active',
+  },
   sale_release_unverified: {
     status: 409,
     type: 'conflict_error',
@@ -651,6 +656,7 @@ export const DOMAIN_ERROR_CODES: Record<string, ErrorCode> = {
   PaymentLinkInvalidMerchantError: 'validation_error',
   // POS: una venta de cobro único, como máximo un cobro (0046)
   SaleAlreadyChargedError: 'sale_already_charged',
+  PaymentLinkInactiveError: 'payment_link_inactive',
   SaleReleaseUnverifiedError: 'sale_release_unverified',
   // webhooks salientes F3-07
   WebhookEndpointNotFoundError: 'not_found',
