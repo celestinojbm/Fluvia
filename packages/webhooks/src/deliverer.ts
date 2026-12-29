@@ -116,21 +116,26 @@ export class WebhookDeliverer {
   async runOnce(): Promise<DelivererRunStats> {
     const stats: DelivererRunStats = { claimed: 0, delivered: 0, retried: 0, dead: 0 };
 
+    // UPDATE ... RETURNING no garantiza orden: segun el plan de la union, un lote
+    // podia salir desordenado. El SELECT final lo devuelve en el orden de reclamo.
     const claimed = await this.webhookPool.query<ClaimedRow>(
       `WITH eligible AS (
-         SELECT id FROM webhook_events
+         SELECT id, next_attempt_at AS due FROM webhook_events
          WHERE status = 'pending' AND attempts < $1 AND next_attempt_at <= now()
          ORDER BY next_attempt_at, id
          LIMIT $2
          FOR UPDATE SKIP LOCKED
+       ), claimed AS (
+         UPDATE webhook_events w
+         SET attempts = w.attempts + 1,
+             next_attempt_at = now() + make_interval(secs => $3::float8 / 1000),
+             locked_by = $4
+         FROM eligible e
+         WHERE w.id = e.id
+         RETURNING w.id, e.due, w.tenant_id, w.endpoint_id, w.topic, w.payload, w.attempts
        )
-       UPDATE webhook_events w
-       SET attempts = w.attempts + 1,
-           next_attempt_at = now() + make_interval(secs => $3::float8 / 1000),
-           locked_by = $4
-       FROM eligible e
-       WHERE w.id = e.id
-       RETURNING w.id, w.tenant_id, w.endpoint_id, w.topic, w.payload, w.attempts`,
+       SELECT c.id, c.tenant_id, c.endpoint_id, c.topic, c.payload, c.attempts
+       FROM claimed c ORDER BY c.due, c.id`,
       [RETRY_SCHEDULE_MS.length, this.batchSize, this.leaseMs, this.workerId]
     );
     stats.claimed = claimed.rowCount ?? 0;

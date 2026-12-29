@@ -141,21 +141,26 @@ export class OutboxRelay {
     );
     stats.dead += swept.rowCount ?? 0;
 
+    // UPDATE ... RETURNING no garantiza orden: segun el plan de la union, un lote
+    // podia salir desordenado. El SELECT final lo devuelve en el orden de reclamo.
     const claimed = await this.relayPool.query<ClaimedRow>(
       `WITH eligible AS (
-         SELECT id FROM outbox_events
+         SELECT id, next_attempt_at AS due FROM outbox_events
          WHERE status = 'pending' AND attempts < $1 AND next_attempt_at <= now()
          ORDER BY next_attempt_at, id
          LIMIT $2
          FOR UPDATE SKIP LOCKED
+       ), claimed AS (
+         UPDATE outbox_events o
+         SET attempts = o.attempts + 1,
+             next_attempt_at = now() + make_interval(secs => $3::float8 / 1000),
+             locked_by = $4
+         FROM eligible e
+         WHERE o.id = e.id
+         RETURNING o.id, e.due, o.tenant_id, o.topic, o.payload, o.attempts
        )
-       UPDATE outbox_events o
-       SET attempts = o.attempts + 1,
-           next_attempt_at = now() + make_interval(secs => $3::float8 / 1000),
-           locked_by = $4
-       FROM eligible e
-       WHERE o.id = e.id
-       RETURNING o.id::text AS id, o.tenant_id, o.topic, o.payload, o.attempts`,
+       SELECT c.id::text AS id, c.tenant_id, c.topic, c.payload, c.attempts
+       FROM claimed c ORDER BY c.due, c.id`,
       [this.opts.maxAttempts, this.opts.batchSize, this.opts.leaseMs, this.opts.workerId]
     );
     stats.claimed = claimed.rowCount ?? 0;

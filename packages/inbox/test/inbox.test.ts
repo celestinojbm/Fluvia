@@ -394,3 +394,40 @@ describe('limites de privilegio del rol inbox', () => {
     }
   });
 });
+
+describe('orden dentro de un lote', () => {
+  it('procesa por orden de llegada aunque el motor devuelva las filas al reves', async () => {
+    const provider = freshProvider();
+    const [primero, tardio] = [`pe-${randomUUID()}`, `pe-${randomUUID()}`];
+    await ingestOk(provider, makeBody(), primero);
+    await ingestOk(provider, makeBody({ type: 'payment.failed' }), tardio);
+    // Reescribir la primera fila la mueve al final de la tabla; con una union por
+    // hash, UPDATE ... RETURNING la devolvia DESPUES de la tardia.
+    await ctx.admin.query(
+      `UPDATE provider_events SET next_attempt_at = next_attempt_at - interval '1 second'
+       WHERE provider_event_id = $1`,
+      [primero]
+    );
+    const client = await ctx.inbox.connect();
+    try {
+      await client.query('SET enable_nestloop = off');
+      await client.query('SET enable_mergejoin = off');
+      const vistos: string[] = [];
+      const processor = new InboxProcessor(client as unknown as typeof ctx.inbox, {
+        batchSize: 1_000,
+      });
+      processor.register(provider, {
+        schema: TestEventSchema,
+        handler: async (event) => {
+          vistos.push(event.providerEventId);
+          return { outcome: 'applied' };
+        },
+      });
+      await processor.runOnce();
+      expect(vistos).toEqual([primero, tardio]);
+    } finally {
+      await client.query('RESET ALL');
+      client.release();
+    }
+  });
+});
