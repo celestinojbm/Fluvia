@@ -356,6 +356,62 @@ describe('proxy de merchant: whitelist y errores estables', () => {
     });
   });
 
+  it('#86: el RIF viaja al API tal cual si es texto; si no es texto => 400 sin backend', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              ...goodBackendBody,
+              merchant: { ...goodBackendBody.merchant, country: 'VE', defaultCurrency: 'USD' },
+            }),
+            { status: 201 }
+          )
+        )
+      )
+    );
+    const res = await merchantPOST(
+      requestWith(`/api/orgs/${ORG}/onboarding/merchant`, legitHeaders(), {
+        name: 'Tienda',
+        stateAffiliation: 'none',
+        country: 'VE',
+        defaultCurrency: 'USD',
+        taxId: 'J-07013380-5',
+      }),
+      PARAMS
+    );
+    expect(res.status).toBe(201);
+    const [, init] = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    // Sin normalizar aquí: el API es quien valida y canoniza.
+    expect(JSON.parse(String(init.body))).toEqual({
+      name: 'Tienda',
+      stateAffiliation: 'none',
+      country: 'VE',
+      defaultCurrency: 'USD',
+      taxId: 'J-07013380-5',
+    });
+
+    vi.unstubAllGlobals();
+    vi.stubGlobal('fetch', vi.fn());
+    for (const taxId of [7013380, null, true, ['J070133805']]) {
+      const bad = await merchantPOST(
+        requestWith(`/api/orgs/${ORG}/onboarding/merchant`, legitHeaders(), {
+          name: 'Tienda',
+          stateAffiliation: 'none',
+          country: 'VE',
+          taxId,
+        }),
+        PARAMS
+      );
+      expect(bad.status).toBe(400);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('propaga codes estables (merchant_onboarding_already_completed / not_found)', async () => {
     for (const [code, status] of [
       ['merchant_onboarding_already_completed', 409],

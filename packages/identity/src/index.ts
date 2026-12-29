@@ -33,6 +33,14 @@ export {
   type UpdateCustomerInput,
 } from './schemas.js';
 export {
+  VE_RIF_LETTERS,
+  type VeRifLetter,
+  computeVeRifCheckDigit,
+  isValidVeRif,
+  parseVeRif,
+  formatVeRif,
+} from './ve-rif.js';
+export {
   IdentityError,
   OrganizationSlugTakenError,
   EmailTakenError,

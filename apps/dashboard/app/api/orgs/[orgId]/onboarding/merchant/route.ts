@@ -51,13 +51,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ orgId: string 
     country?: unknown;
     defaultCurrency?: unknown;
     stateAffiliation?: unknown;
+    taxId?: unknown;
   };
   if (
     typeof raw.name !== 'string' ||
     // #92: obligatoria; solo los valores conocidos viajan al API.
     !isStateAffiliation(raw.stateAffiliation) ||
     (raw.country !== undefined && typeof raw.country !== 'string') ||
-    (raw.defaultCurrency !== undefined && typeof raw.defaultCurrency !== 'string')
+    (raw.defaultCurrency !== undefined && typeof raw.defaultCurrency !== 'string') ||
+    // #86: RIF opcional aquí; el API lo exige para VE y comprueba el dígito.
+    (raw.taxId !== undefined && typeof raw.taxId !== 'string')
   ) {
     return NextResponse.json({ ok: false, error: { code: 'validation_error' } }, { status: 400 });
   }
@@ -74,6 +77,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ orgId: string 
           stateAffiliation: raw.stateAffiliation,
           ...(raw.country !== undefined ? { country: raw.country } : {}),
           ...(raw.defaultCurrency !== undefined ? { defaultCurrency: raw.defaultCurrency } : {}),
+          ...(raw.taxId !== undefined ? { taxId: raw.taxId } : {}),
         }),
         cache: 'no-store',
         redirect: 'manual',

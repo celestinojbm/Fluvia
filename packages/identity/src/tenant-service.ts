@@ -33,6 +33,8 @@ export interface MerchantDto {
   status: 'active' | 'frozen';
   /** #92: null = comercio legado sin declarar. */
   stateAffiliation: StateAffiliation | null;
+  /** #86: RIF canónico (`J070133805`) de un comercio VE; null en otros países y en VE legados. */
+  taxId: string | null;
   createdAt: string;
 }
 
@@ -58,6 +60,7 @@ interface MerchantRow {
   default_currency: string;
   status: 'active' | 'frozen';
   state_affiliation: StateAffiliation | null;
+  tax_id: string | null;
   created_at: Date;
 }
 
@@ -68,6 +71,7 @@ const toMerchantDto = (r: MerchantRow): MerchantDto => ({
   defaultCurrency: r.default_currency,
   status: r.status,
   stateAffiliation: r.state_affiliation,
+  taxId: r.tax_id,
   createdAt: r.created_at.toISOString(),
 });
 
@@ -171,10 +175,17 @@ export class IdentityService {
       await this.acquireMerchantCreationLock(c, tenantId);
       try {
         const res = await c.query<MerchantRow>(
-          `INSERT INTO merchants (tenant_id, name, country, default_currency, state_affiliation)
-           VALUES ($1, $2, $3, $4, $5)
-           RETURNING id, name, country, default_currency, status, state_affiliation, created_at`,
-          [tenantId, input.name, input.country, input.defaultCurrency, input.stateAffiliation]
+          `INSERT INTO merchants (tenant_id, name, country, default_currency, state_affiliation, tax_id)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id, name, country, default_currency, status, state_affiliation, tax_id, created_at`,
+          [
+            tenantId,
+            input.name,
+            input.country,
+            input.defaultCurrency,
+            input.stateAffiliation,
+            input.taxId ?? null,
+          ]
         );
         const dto = toMerchantDto(res.rows[0]!);
         if (audit) {
@@ -190,6 +201,8 @@ export class IdentityService {
               country: dto.country,
               defaultCurrency: dto.defaultCurrency,
               stateAffiliation: dto.stateAffiliation,
+              // #86: el RIF declarado en el alta, como evidencia de KYB.
+              taxId: dto.taxId,
             },
           });
         }
@@ -236,7 +249,7 @@ export class IdentityService {
       await this.acquireMerchantCreationLock(c, tenantId);
 
       const existing = await c.query<MerchantRow>(
-        `SELECT id, name, country, default_currency, status, state_affiliation, created_at
+        `SELECT id, name, country, default_currency, status, state_affiliation, tax_id, created_at
          FROM merchants WHERE deleted_at IS NULL ORDER BY created_at`
       );
       if (existing.rows.length === 1) {
@@ -245,7 +258,8 @@ export class IdentityService {
           row.name === input.name &&
           row.country === input.country &&
           row.default_currency === input.defaultCurrency &&
-          row.state_affiliation === input.stateAffiliation
+          row.state_affiliation === input.stateAffiliation &&
+          row.tax_id === (input.taxId ?? null)
         ) {
           return { merchant: toMerchantDto(row), replayed: true };
         }
@@ -256,10 +270,17 @@ export class IdentityService {
       let res;
       try {
         res = await c.query<MerchantRow>(
-          `INSERT INTO merchants (tenant_id, name, country, default_currency, state_affiliation)
-           VALUES ($1, $2, $3, $4, $5)
-           RETURNING id, name, country, default_currency, status, state_affiliation, created_at`,
-          [tenantId, input.name, input.country, input.defaultCurrency, input.stateAffiliation]
+          `INSERT INTO merchants (tenant_id, name, country, default_currency, state_affiliation, tax_id)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id, name, country, default_currency, status, state_affiliation, tax_id, created_at`,
+          [
+            tenantId,
+            input.name,
+            input.country,
+            input.defaultCurrency,
+            input.stateAffiliation,
+            input.taxId ?? null,
+          ]
         );
       } catch (err) {
         // #92: el motor (0069) rechaza afiliación estatal o nombre bloqueado.
@@ -279,6 +300,8 @@ export class IdentityService {
           country: dto.country,
           defaultCurrency: dto.defaultCurrency,
           stateAffiliation: dto.stateAffiliation,
+          // #86: el RIF declarado en el alta, como evidencia de KYB.
+          taxId: dto.taxId,
         },
       });
       return { merchant: dto, replayed: false };
@@ -288,7 +311,7 @@ export class IdentityService {
   async listMerchants(tenantId: string): Promise<MerchantDto[]> {
     return withTenantTransaction(this.appPool, tenantId, async (c) => {
       const res = await c.query<MerchantRow>(
-        `SELECT id, name, country, default_currency, status, state_affiliation, created_at
+        `SELECT id, name, country, default_currency, status, state_affiliation, tax_id, created_at
          FROM merchants WHERE deleted_at IS NULL ORDER BY created_at`
       );
       return res.rows.map(toMerchantDto);
@@ -298,7 +321,7 @@ export class IdentityService {
   async getMerchant(tenantId: string, merchantId: string): Promise<MerchantDto> {
     return withTenantTransaction(this.appPool, tenantId, async (c) => {
       const res = await c.query<MerchantRow>(
-        `SELECT id, name, country, default_currency, status, state_affiliation, created_at
+        `SELECT id, name, country, default_currency, status, state_affiliation, tax_id, created_at
          FROM merchants WHERE id = $1 AND deleted_at IS NULL`,
         [merchantId]
       );
@@ -325,7 +348,7 @@ export class IdentityService {
         const res = await c.query<MerchantRow>(
           `UPDATE merchants SET name = $2, updated_at = now()
            WHERE id = $1 AND deleted_at IS NULL
-           RETURNING id, name, country, default_currency, status, state_affiliation, created_at`,
+           RETURNING id, name, country, default_currency, status, state_affiliation, tax_id, created_at`,
           [merchantId, input.name]
         );
         const dto = toMerchantDto(res.rows[0]!);
