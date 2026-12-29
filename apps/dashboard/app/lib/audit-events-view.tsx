@@ -1,10 +1,13 @@
 import { MESSAGES, type Locale } from '../messages';
 import type { AuditEvent } from './api';
+import { AuditFilterForm } from './audit-filter-form';
+import { auditEventsHref, isUuid, type AuditFilterKey, type AuditFilters } from './audit-filters';
 
 /**
  * Vista «ver eventos» del panel admin mínimo (F4-04b): la auditoría append-only
  * de acciones sensibles (F1-05), de solo lectura. Presentación pura (server
- * component). Paginación hacia atrás por cursor (`?before=<id>`), sin JS.
+ * component). Paginación hacia atrás por cursor (`?before=<id>`) y filtros por
+ * formulario GET (F6.5D), sin JS.
  */
 
 function shortId(v: string | null): string {
@@ -25,20 +28,24 @@ export function AuditEventsList({
   orgId,
   locale,
   signOutHref,
+  filters = {},
+  invalid = [],
+  failed = false,
 }: {
   events: AuditEvent[];
   nextBefore: string | null;
   orgId: string;
   locale: Locale;
   signOutHref: string;
+  filters?: AuditFilters;
+  /** Filtros rechazados: no se consultó nada, así que no se afirma «sin eventos». */
+  invalid?: AuditFilterKey[];
+  /** El API no respondió con un listado (caída, sin permiso…). */
+  failed?: boolean;
 }) {
   const t = MESSAGES[locale];
-  const langParam = locale === 'en' ? 'lang=en' : '';
-  const olderHref = nextBefore
-    ? `/o/${orgId}/events?${[langParam, `before=${encodeURIComponent(nextBefore)}`]
-        .filter(Boolean)
-        .join('&')}`
-    : null;
+  const olderHref = nextBefore ? auditEventsHref(orgId, locale, filters, nextBefore) : null;
+  const filtered = Object.keys(filters).length > 0;
 
   return (
     <main className="dash" aria-labelledby="events-title">
@@ -55,8 +62,13 @@ export function AuditEventsList({
       </header>
 
       <section className="card">
-        {events.length === 0 ? (
-          <p className="empty">{t.eventsEmpty}</p>
+        <AuditFilterForm orgId={orgId} locale={locale} filters={filters} invalid={invalid} />
+        {invalid.length > 0 ? null : failed ? (
+          <p className="error" role="alert">
+            {t.eventsLoadFailed}
+          </p>
+        ) : events.length === 0 ? (
+          <p className="empty">{filtered ? t.eventsNoMatch : t.eventsEmpty}</p>
         ) : (
           <>
             <div className="table-wrap">
@@ -77,7 +89,20 @@ export function AuditEventsList({
                     <tr key={e.id}>
                       <td>{when(e.created_at)}</td>
                       <td>
-                        {e.actor_type} · <code>{shortId(e.actor_id)}</code>
+                        {e.actor_type} ·{' '}
+                        {e.actor_id && isUuid(e.actor_id) && e.actor_id !== filters.actor_id ? (
+                          <a
+                            href={auditEventsHref(orgId, locale, {
+                              ...filters,
+                              actor_id: e.actor_id,
+                            })}
+                            title={t.auditFilterByActor}
+                          >
+                            <code>{shortId(e.actor_id)}</code>
+                          </a>
+                        ) : (
+                          <code>{shortId(e.actor_id)}</code>
+                        )}
                       </td>
                       <td>
                         <code>{e.action}</code>

@@ -61,7 +61,7 @@ Proveedor real o adaptador (F5.1/F5.3) · credenciales reales · `live` · expos
 | Reconciliation | Ya cubierto; enlazar a settlement reports UI |
 | Ledger visibility | Vista de **solo lectura** por merchant (balances/entradas) |
 | Reporting/export | Endpoints CSV de **lectura** (settlement entries, payments, payouts) |
-| Audit log | Ya cubierto (events); añadir filtros |
+| Audit log | Ya cubierto (events); añadir filtros (**CANDIDATA en PR draft, 2026-12-26**) |
 | RBAC/permisos | Ya existe; cada página nueva respeta roles (tests por rol) |
 | Demo data | Dataset showroom determinista + `demo:reset` + guion |
 | Observability | Nada nuevo; smoke sobre metrics existentes |

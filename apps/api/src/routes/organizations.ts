@@ -9,6 +9,7 @@ import {
   type ApiKeyService,
   type IdentityService,
 } from '@fluvia/identity';
+import { isoRangeInstant } from '../iso-datetime.js';
 import type { Security } from '../security.js';
 
 export interface OrganizationRoutesDeps {
@@ -35,8 +36,30 @@ const AuditQuerySchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
     before: z.coerce.number().int().positive().optional(),
+    // F6.5D: filtros. Por FORMA y no contra AUDIT_ACTIONS: las funciones SQL
+    // (watchdogs, anclaje) emiten acciones que no están en ese catálogo.
+    action: z
+      .string()
+      .max(100)
+      .regex(/^[a-z0-9_]+(\.[a-z0-9_]+)*$/)
+      .optional(),
+    result: z.enum(['success', 'failure']).optional(),
+    risk_level: z.enum(['low', 'medium', 'high']).optional(),
+    actor_id: z.string().uuid().optional(),
+    /** Inclusivo. */
+    created_from: isoRangeInstant().optional(),
+    /** Exclusivo. */
+    created_to: isoRangeInstant().optional(),
   })
-  .strict();
+  // Un filtro mal escrito es un 400, no un listado sin filtrar.
+  .strict()
+  .refine(
+    (q) =>
+      q.created_from === undefined ||
+      q.created_to === undefined ||
+      new Date(q.created_from) < new Date(q.created_to),
+    { path: ['created_to'], message: 'created_to must be after created_from' }
+  );
 
 // F6 (revisión de seguridad): valida los IDs de ruta como UUID ANTES de tocar la
 // BD. Sin esto, un id malformado (`.../merchants/not-a-uuid`) llegaba a un
@@ -190,7 +213,16 @@ export function registerOrganizationRoutes(
     { preHandler: [security.session, security.org('audit:read')] },
     async (req) => {
       const query = AuditQuerySchema.parse(req.query);
-      const events = await auditReader.list(req.org!.organizationId, query);
+      const { events, nextBefore } = await auditReader.page(req.org!.organizationId, {
+        limit: query.limit,
+        before: query.before,
+        action: query.action,
+        result: query.result,
+        riskLevel: query.risk_level,
+        actorId: query.actor_id,
+        createdFrom: query.created_from,
+        createdTo: query.created_to,
+      });
       return {
         audit_events: events.map((e) => ({
           id: e.id,
@@ -206,7 +238,7 @@ export function registerOrganizationRoutes(
           request_id: e.requestId,
           created_at: e.createdAt,
         })),
-        next_before: events.length > 0 ? events[events.length - 1]!.id : null,
+        next_before: nextBefore,
       };
     }
   );
