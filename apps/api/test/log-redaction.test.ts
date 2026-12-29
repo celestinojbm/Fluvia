@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { loadConfig } from '@fluvia/config';
 import { createPool, type Pool } from '@fluvia/db';
 import { LOG_REDACT, buildApp } from '../src/app.js';
+import { FixedWindowLimiter, emailKey, rateLimit } from '../src/rate-limit.js';
 
 /**
  * F6 (threat model §5 — Secretos/cadena): la redacción del logger existía por
@@ -111,6 +112,38 @@ describe('el app real no filtra credenciales de cabecera a los logs', () => {
     for (const secret of Object.values(SECRETS)) {
       expect(probe).not.toContain(secret);
     }
+  });
+
+  it('la credencial que viaja en la ruta y el correo limitado no llegan al registro', async () => {
+    lines.length = 0;
+    const token = randomUUID().replace(/-/g, '') + 'AbC';
+    await app.inject({ method: 'GET', url: `/v1/public/dining/orders/${token}?t=${token}` });
+    const id = randomUUID();
+    await app.inject({ method: 'GET', url: `/v1/checkout_sessions/${id}/status` });
+    const limited = Fastify({
+      logger: { level: 'warn', stream: { write: (m) => void lines.push(m) } },
+    });
+    limited.post(
+      '/login',
+      {
+        preHandler: rateLimit(new FixedWindowLimiter(), [
+          { keyOf: emailKey('login:email'), rule: { max: 0, windowMs: 60_000 } },
+        ]),
+      },
+      () => 'ok'
+    );
+    const email = 'persona.privada@fluvia.test';
+    await limited.inject({ method: 'POST', url: '/login', payload: { email } });
+    await limited.inject({ method: 'POST', url: '/login', payload: { email } });
+    await limited.close();
+    const output = lines.join('');
+    expect(output).not.toContain(token);
+    expect(output).toContain('/v1/public/dining/orders/[REDACTED]');
+    // Los identificadores normales sí se ven: sirven para diagnosticar.
+    expect(output).toContain(id);
+    expect(output).toContain('rate limit exceeded');
+    expect(output).toContain('login:email');
+    expect(output).not.toContain(email);
   });
 
   it('a real request carrying credentials in EVERY sensitive header leaks nothing', async () => {

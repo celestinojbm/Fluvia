@@ -1,4 +1,5 @@
 import type { AssistantTool, Surface } from '@fluvia/assistant';
+import { currencyExponent, isCurrencyCode } from '@fluvia/money';
 import type { DirectoryService, ShopService, SummaryService } from '@fluvia/commerce';
 import { outcomeOf } from './routes/shops.js';
 import type { PersonalServices } from '@fluvia/personal';
@@ -12,9 +13,8 @@ import type { PersonalServices } from '@fluvia/personal';
  * internos) y llevan un `summary` en español.
  */
 
-const EXP: Record<string, number> = { COP: 0 };
 export function fmt(minor: string | number | bigint, ccy: string): string {
-  const exp = EXP[ccy] ?? 2;
+  const exp = isCurrencyCode(ccy) ? currencyExponent(ccy) : 2;
   const n = BigInt(minor);
   const neg = n < 0n;
   const abs = neg ? -n : n;

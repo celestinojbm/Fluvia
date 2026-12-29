@@ -532,6 +532,11 @@ export const ERROR_CATALOG = {
     type: 'unprocessable_error',
     message: 'The payment code is invalid, expired or already used',
   },
+  settlement_line_conflict: {
+    status: 409,
+    type: 'conflict_error',
+    message: 'A settlement line was already received with different data',
+  },
   idempotency_mismatch: {
     status: 409,
     type: 'conflict_error',
@@ -668,6 +673,7 @@ export const DOMAIN_ERROR_CODES: Record<string, ErrorCode> = {
   // conciliación F4-01b
   SettlementReportNotFoundError: 'not_found',
   ReportAlreadyReconciledError: 'invalid_state_transition',
+  SettlementLineConflictError: 'settlement_line_conflict',
   // casos operativos F4-03a
   OperationalCaseNotFoundError: 'not_found',
   InvalidCaseTransitionError: 'invalid_state_transition',

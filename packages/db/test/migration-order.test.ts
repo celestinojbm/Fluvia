@@ -74,6 +74,12 @@ const REVIEWED_REDEFINITIONS: Record<string, string[]> = {
     '0028_reconciliation_sweep.sql',
     '0080_reconciliation_currency_mismatch.sql',
     '0082_reconciliation_agreed_settlement.sql',
+    '0086_provider_conflicts.sql',
+  ],
+  // 0086 suma lo disputado al cupo que ya no se puede devolver.
+  'function fluvia_refund_live_reservation_guard': [
+    '0048_refund_live_reservation_guard.sql',
+    '0086_provider_conflicts.sql',
   ],
   'function materialize_reconciliation_case': [
     '0029_operational_cases.sql',

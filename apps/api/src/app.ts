@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
 import { ZodError } from 'zod';
 import type { AppConfig } from '@fluvia/config';
 import type { Pool } from '@fluvia/db';
@@ -198,6 +198,16 @@ export const LOG_REDACT = {
 };
 
 /**
+ * El menú de mesa y el pedido del comensal llevan su credencial EN LA RUTA. El
+ * registro conserva la ruta sin ella (y sin query, que puede traer búsquedas).
+ */
+export function loggableUrl(url: string): string {
+  return url
+    .split('?')[0]!
+    .replace(/^(\/v1\/public\/(?:tables|dining\/orders)\/)[^/]+/, '$1[REDACTED]');
+}
+
+/**
  * Construye la instancia Fastify del API (F1-01).
  *
  * Solo plataforma: health/readiness, correlation id, redaccion de secretos
@@ -225,6 +235,15 @@ export function buildApp({
     logger: {
       level: config.logLevel,
       redact: LOG_REDACT,
+      serializers: {
+        req: (req: FastifyRequest) => ({
+          method: req.method,
+          url: loggableUrl(req.url),
+          host: req.host,
+          remoteAddress: req.ip,
+          remotePort: req.socket?.remotePort,
+        }),
+      },
       ...(loggerStream ? { stream: loggerStream } : {}),
     },
     genReqId: (req) => {
@@ -447,7 +466,12 @@ export function buildApp({
       checkoutBaseUrl: config.checkoutBaseUrl,
       confirmation: confirmationService,
     });
-    registerCheckoutSessionRoutes(app, { security, idempotencyService, checkoutSessionService });
+    registerCheckoutSessionRoutes(app, {
+      security,
+      idempotencyService,
+      checkoutSessionService,
+      limiter: rateLimiter,
+    });
     // F3-06: payment links (plantilla "págame"; abrir el link genera una sesión
     // — reutiliza el recurso de checkout).
     const paymentLinkService = new PaymentLinkService(appPool, {
@@ -455,7 +479,12 @@ export function buildApp({
       intents: paymentIntentService,
       checkout: checkoutSessionService,
     });
-    registerPaymentLinkRoutes(app, { security, idempotencyService, paymentLinkService });
+    registerPaymentLinkRoutes(app, {
+      security,
+      idempotencyService,
+      paymentLinkService,
+      limiter: rateLimiter,
+    });
     // F3-03b: ingesta de webhooks del proveedor (firma HMAC, sin API key).
     // Rate-limited por IP (threat model §5); mismo backend inyectable que
     // /v1/auth/* — en despliegues compartidos la ventana vive en Redis (TM-03).
@@ -517,6 +546,8 @@ export function buildApp({
       payoutService,
       reconciliationService,
     });
+    // Simuladores: solo local/test.
+    const sandboxSimulation = config.env === 'local' || config.env === 'test';
     // Plataforma del comercio (sandbox): catálogo, pedidos (venta de cobro
     // único por pedido), clientes, indicadores/caja y cuotas SIMULADAS.
     const orderService = new OrderService(appPool, paymentLinkService);
@@ -529,6 +560,7 @@ export function buildApp({
       summaryService: new SummaryService(appPool),
       installmentService: new InstallmentSandboxService(appPool, orderService),
       inventoryService: new InventoryService(appPool),
+      sandboxSimulation,
     });
     // Restaurantes / tipo de negocio: configuración del local, pedidos de
     // mesa, KDS en vivo y QR público (menú + pedido propio). Permisos de local
@@ -537,7 +569,6 @@ export function buildApp({
     const billService = new BillService(appPool, paymentLinkService, diningService);
     const businessService = new BusinessProfileService(appPool);
     const venueService = new VenueService(appPool);
-    const sandboxSimulation = config.env === 'local' || config.env === 'test';
     registerDiningRoutes(app, {
       security,
       idempotencyService,
@@ -610,6 +641,7 @@ export function buildApp({
     if (personal) {
       registerPersonalRoutes(app, {
         personal,
+        sandboxSimulation,
         rateLimits: authRateLimits,
         limiter: rateLimiter,
         shop: {
@@ -627,7 +659,7 @@ export function buildApp({
       security,
       personal: personalOrFallback,
       merchantResolver,
-      sandboxSimulation: config.env === 'local' || config.env === 'test',
+      sandboxSimulation,
     });
 
     // Asistente «Fluvia» (Personal y Comercio): herramientas de LECTURA,

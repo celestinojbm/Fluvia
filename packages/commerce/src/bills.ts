@@ -383,6 +383,9 @@ export class BillService {
           total: bill.total.toString(),
           charged: bill.charged.toString(),
           refunded: bill.refunded.toString(),
+          // Lo que se deja de cobrar: con repartos rehechos puede no coincidir
+          // con lo devuelto, y así queda a la vista.
+          written_off: (bill.total - bill.charged).toString(),
           reason: input.reason.trim(),
         },
         access.userId

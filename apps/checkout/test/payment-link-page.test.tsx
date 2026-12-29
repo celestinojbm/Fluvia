@@ -60,12 +60,20 @@ describe('resolveLinkSession', () => {
     ).toBeNull();
   });
 
-  it('returns null when the API is unreachable or the body is malformed', async () => {
+  it('una avería o un límite no se presentan como enlace inválido: se puede reintentar', async () => {
     const boom = vi.fn(() => Promise.reject(new Error('down'))) as unknown as typeof fetch;
-    expect(
-      await resolveLinkSession({ apiBase: 'http://api', linkId: 'x', fetchImpl: boom })
-    ).toBeNull();
+    for (const fetchImpl of [boom, fakeFetch(429, {}), fakeFetch(503, {})]) {
+      expect(await resolveLinkSession({ apiBase: 'http://api', linkId: 'x', fetchImpl })).toBe(
+        'retry'
+      );
+    }
+    render(<LinkUnavailable locale="es" retryHref="/l/x" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('No se te cobró nada');
+    expect(screen.queryByText(/inválido/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Reintentar' })).toBeInTheDocument();
+  });
 
+  it('returns null when the body is malformed', async () => {
     const partial = await resolveLinkSession({
       apiBase: 'http://api',
       linkId: 'x',

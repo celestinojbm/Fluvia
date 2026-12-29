@@ -36,6 +36,7 @@ export function publicDispute(dispute: DisputeDto) {
     status: dispute.status,
     reason: dispute.reason,
     provider_ref: dispute.providerRef,
+    payment_intent_id: dispute.paymentIntentId,
     created_at: dispute.createdAt,
   };
 }

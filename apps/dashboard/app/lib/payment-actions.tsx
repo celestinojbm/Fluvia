@@ -12,8 +12,8 @@ import { POS_REFUND_MESSAGES } from './pos-refund-messages';
  * Acciones de ESCRITURA del plano de sesión sobre pagos (F6.5A-bis). Cada
  * acción exige confirmación explícita y POSTea a un route handler server-side
  * (la cookie httpOnly viaja como Bearer; el navegador jamás sostiene el token).
- * La `Idempotency-Key` se genera UNA vez al entrar a la confirmación y se
- * reutiliza en los reintentos: reintentar un error no duplica la operación.
+ * La `Idempotency-Key` se genera UNA vez por formulario y se reutiliza en cada
+ * envío hasta que uno se confirma: reintentar un error no duplica la operación.
  * El API es la fuente de verdad del permiso (`reconciliation:manage`); estos
  * controles solo se muestran a owner/admin/finance (hint de UX).
  */
@@ -71,8 +71,11 @@ export function CreateRefundForm({
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
   const [phase, setPhase] = useState<'idle' | 'confirm' | 'busy' | 'done' | 'error'>('idle');
-  const [idemKey, setIdemKey] = useState('');
+  // Una clave por formulario, no por envío: sin respuesta (o tras cancelar y
+  // corregir) el servidor reconoce el intento anterior en vez de repetirlo.
+  const [idemKey] = useState(() => crypto.randomUUID());
   const [errorCode, setErrorCode] = useState<string | undefined>();
+  const [uncertain, setUncertain] = useState(false);
 
   // Unidades MAYORES, con la misma regla que el POS (`parseMajorAmount`): lo
   // tecleado, lo mostrado y lo enviado coinciden. Vacío = todo lo restante.
@@ -84,8 +87,6 @@ export function CreateRefundForm({
   function toConfirm(e: React.FormEvent) {
     e.preventDefault();
     if (!amountValid) return;
-    // Una key por operación confirmable; un retry del mismo intento la reutiliza.
-    setIdemKey(crypto.randomUUID());
     setPhase('confirm');
   }
 
@@ -101,6 +102,7 @@ export function CreateRefundForm({
       reloadSoon();
     } else {
       setErrorCode(r.code);
+      setUncertain(r.status === 0 || r.status >= 500);
       setPhase('error');
     }
   }
@@ -131,7 +133,9 @@ export function CreateRefundForm({
         </div>
         {phase === 'error' && (
           <p className="error" role="alert">
-            {(errorCode && tr.errorCodes[errorCode]) || t.actionError}
+            {uncertain
+              ? `${tr.uncertainTitle}. ${tr.uncertainText}`
+              : (errorCode && tr.errorCodes[errorCode]) || t.actionError}
             {errorCode ? (
               <>
                 {' '}
@@ -204,7 +208,7 @@ export function CreatePaymentLinkForm({
   const [currency, setCurrency] = useState('COP');
   const [description, setDescription] = useState('');
   const [phase, setPhase] = useState<'idle' | 'confirm' | 'busy' | 'done' | 'error'>('idle');
-  const [idemKey, setIdemKey] = useState('');
+  const [idemKey] = useState(() => crypto.randomUUID());
   const [errorCode, setErrorCode] = useState<string | undefined>();
   const [createdUrl, setCreatedUrl] = useState('');
 
@@ -214,7 +218,6 @@ export function CreatePaymentLinkForm({
   function toConfirm(e: React.FormEvent) {
     e.preventDefault();
     if (!valid) return;
-    setIdemKey(crypto.randomUUID());
     setPhase('confirm');
   }
 

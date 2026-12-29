@@ -9,6 +9,7 @@ import {
   isInactiveLinkViolation,
 } from './errors.js';
 import type { IntentStatus } from './fsm.js';
+import { recordProviderConflict } from './provider-conflict.js';
 import type { PaymentProvider } from './provider.js';
 import { CircuitOpenError } from './resilience.js';
 import type { FeeSchedule } from './pricing.js';
@@ -263,8 +264,28 @@ export class PaymentConfirmationService {
     if (!row) return 'ignored';
     // La referencia debe coincidir; un attempt indeterminate por timeout
     // puede no tenerla aun (el webhook la aporta).
-    if (row.provider_ref !== null && row.provider_ref !== input.providerRef) return 'ignored';
+    const conflict = (kind: string): Promise<void> =>
+      withTenantTransaction(this.appPool, tenantId, (c) =>
+        recordProviderConflict(c, {
+          tenantId,
+          provider: this.provider.name,
+          providerRef: input.providerRef,
+          subjectType: 'payment_attempt',
+          subjectId: input.attemptId,
+          conflict: kind,
+          amount: row.amount,
+          currency: row.currency,
+        })
+      );
+    if (row.provider_ref !== null && row.provider_ref !== input.providerRef) {
+      // Un éxito con otra referencia es otro cargo al comprador por lo mismo.
+      if (input.result === 'succeeded') await conflict('second_charge_reference');
+      return 'ignored';
+    }
     if (row.status === 'succeeded' || row.status === 'failed' || row.status === 'expired') {
+      if ((row.status === 'succeeded') !== (input.result === 'succeeded')) {
+        await conflict(`${row.status}_then_${input.result}`);
+      }
       return 'ignored_out_of_order';
     }
     if (row.status !== 'submitted' && row.status !== 'indeterminate') {

@@ -18,6 +18,7 @@ export function CollateralForms({ balances }: { balances: Balance[] }) {
   const [kind, setKind] = useState<'lock' | 'release'>('lock');
   const [key, setKey] = useState(newKey());
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
   const [msg, setMsg] = useState<{ tone: string; text: string } | null>(null);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -33,7 +34,7 @@ export function CollateralForms({ balances }: { balances: Balance[] }) {
     });
     setBusy(false);
     if (r.kind !== 'ok') return setMsg({ tone: 'bad', text: personalError(r) });
-    setKey(newKey());
+    setSent(true);
     setMsg({
       tone: 'ok',
       text:
@@ -54,6 +55,7 @@ export function CollateralForms({ balances }: { balances: Balance[] }) {
         <button
           type="button"
           aria-pressed={kind === 'lock'}
+          disabled={busy || sent}
           onClick={() => {
             setKind('lock');
             setKey(newKey());
@@ -65,6 +67,7 @@ export function CollateralForms({ balances }: { balances: Balance[] }) {
         <button
           type="button"
           aria-pressed={kind === 'release'}
+          disabled={busy || sent}
           onClick={() => {
             setKind('release');
             setKey(newKey());
@@ -91,7 +94,7 @@ export function CollateralForms({ balances }: { balances: Balance[] }) {
           <input id="px-camount" name="amount" inputMode="decimal" required placeholder="0,00" />
         </div>
         <Msg m={msg} />
-        <button className="px-btn px-btn-primary" type="submit" disabled={busy}>
+        <button className="px-btn px-btn-primary" type="submit" disabled={busy || sent}>
           {busy ? 'Procesando…' : kind === 'lock' ? 'Bloquear garantía' : 'Liberar garantía'}
         </button>
       </form>
@@ -100,8 +103,9 @@ export function CollateralForms({ balances }: { balances: Balance[] }) {
 }
 
 export function ApplyForm({ currencies }: { currencies: string[] }) {
-  const [key, setKey] = useState(newKey());
+  const [key] = useState(newKey());
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
   const [msg, setMsg] = useState<{ tone: string; text: string } | null>(null);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -119,7 +123,7 @@ export function ApplyForm({ currencies }: { currencies: string[] }) {
     });
     setBusy(false);
     if (r.kind !== 'ok') return setMsg({ tone: 'bad', text: personalError(r) });
-    setKey(newKey());
+    setSent(true);
     const a = r.body.application;
     setMsg(
       a.status === 'approved'
@@ -149,7 +153,7 @@ export function ApplyForm({ currencies }: { currencies: string[] }) {
           <input id="px-aamount" name="amount" inputMode="decimal" required placeholder="0,00" />
         </div>
         <Msg m={msg} />
-        <button className="px-btn px-btn-credit" type="submit" disabled={busy}>
+        <button className="px-btn px-btn-credit" type="submit" disabled={busy || sent}>
           {busy ? 'Evaluando…' : 'Solicitar'}
         </button>
         <p className="px-muted" style={{ margin: 0 }}>

@@ -252,6 +252,21 @@ describe('step-up y disable', () => {
     );
   });
 
+  it('probar códigos al desactivar cuenta para el mismo bloqueo que el acceso', async () => {
+    const user = await enrollMfa();
+    let last: unknown;
+    for (let i = 0; i < 20; i++) {
+      last = await auth.disableMfa(user.userId, '000000').catch((e: unknown) => e);
+      if (last instanceof AccountLockedError) break;
+    }
+    expect(last).toBeInstanceOf(AccountLockedError);
+    // Bloqueada: ni el código correcto la desactiva.
+    await expect(auth.disableMfa(user.userId, freshCode(user.secret).code)).rejects.toThrow(
+      AccountLockedError
+    );
+    expect((await auth.mfaStatus(user.userId)).enabled).toBe(true);
+  });
+
   it('disable requires a valid TOTP (backup code NOT accepted) and invalidates backups', async () => {
     const user = await enrollMfa();
     await expect(auth.disableMfa(user.userId, user.backupCodes[1]!)).rejects.toThrow(

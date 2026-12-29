@@ -55,6 +55,7 @@ export const AUDIT_ACTIONS = [
   'data.exported',
   'operational_case.acknowledged',
   'operational_case.resolved',
+  'operational_case.provider_conflict_opened',
   'operational_case.adjustment_proposed',
   'operational_case.adjustment_applied',
   'operational_case.adjustment_rejected',

@@ -2,6 +2,7 @@ import { withTenantTransaction, type Pool } from '@fluvia/db';
 import { buildEnvelope } from '@fluvia/events';
 import { InsufficientBalanceError, type PostingService } from '@fluvia/ledger';
 import { Money } from '@fluvia/money';
+import { unreturnedAmount } from './disputes.js';
 import {
   InvalidStateTransitionError,
   PaymentIntentNotFoundError,
@@ -9,6 +10,7 @@ import {
   RefundNotFoundError,
   isRefundExceedsRemaining,
 } from './errors.js';
+import { recordProviderConflict } from './provider-conflict.js';
 import type { PaymentProvider } from './provider.js';
 import { CircuitOpenError } from './resilience.js';
 import type { PaymentIntentService, TxClient } from './service.js';
@@ -121,6 +123,9 @@ export interface CreateRefundInput {
   reason?: string;
 }
 
+/** Interno: revierte la reserva de una devolución que ya no cabe en el cobro. */
+class ChargeDisputedError extends Error {}
+
 export class RefundService {
   constructor(
     /** Pool con rol fluvia_app (RLS forzado). */
@@ -152,7 +157,8 @@ export class RefundService {
       throw new InvalidStateTransitionError(intent.status, 'refunded');
     }
 
-    // Remanente REAL bajo el lock del intent: capturado − aplicado − VIVOS.
+    // Remanente REAL bajo el lock del intent: capturado − aplicado − VIVOS −
+    // DISPUTADO (el banco lo retiene o ya se lo llevó, 0086).
     // created/processing/indeterminate reservan cupo; failed/canceled lo
     // devuelven. `indeterminate` CUENTA: el proveedor pudo haberlo ejecutado y
     // su reserva contable sigue retenida — liberar su cupo permitiría una
@@ -163,10 +169,16 @@ export class RefundService {
        WHERE payment_intent_id = $1 AND status = ANY($2::text[])`,
       [input.paymentIntentId, LIVE_REFUND_STATUSES]
     );
+    const disputed = await c.query<{ total: string }>(
+      `SELECT COALESCE(SUM(amount), 0)::text AS total FROM disputes
+       WHERE payment_intent_id = $1 AND status IN ('open', 'under_review', 'lost')`,
+      [input.paymentIntentId]
+    );
     const remaining =
       BigInt(intent.amount_captured) -
       BigInt(intent.amount_refunded) -
-      BigInt(inFlight.rows[0]!.total);
+      BigInt(inFlight.rows[0]!.total) -
+      BigInt(disputed.rows[0]!.total);
     const requested = input.amount ?? (remaining > 0n ? remaining : 0n);
     if (requested <= 0n || requested > remaining) {
       throw new RefundAmountExceedsRemainingError(requested.toString(), remaining.toString());
@@ -272,14 +284,23 @@ export class RefundService {
           sourceId: refundId,
           amount,
           onPosted: async (client) => {
+            // El banco pudo disputar el cobro después de pedir la devolución:
+            // enviarla ahora le pagaría dos veces al comprador.
+            await client.query(`SELECT 1 FROM payment_intents WHERE id = $1 FOR UPDATE`, [
+              row.payment_intent_id,
+            ]);
+            if ((await unreturnedAmount(client, row.payment_intent_id)) < 0n) {
+              throw new ChargeDisputedError();
+            }
             await this.transitionRefund(client, refundId, 'processing', {});
           },
         });
       } catch (err) {
-        if (err instanceof InsufficientBalanceError) {
+        const disputed = err instanceof ChargeDisputedError;
+        if (disputed || err instanceof InsufficientBalanceError) {
           await withTenantTransaction(this.appPool, tenantId, (c) =>
             this.transitionRefund(c, refundId, 'canceled', {
-              failureCode: 'insufficient_merchant_balance',
+              failureCode: disputed ? 'charge_disputed' : 'insufficient_merchant_balance',
             })
           );
           return;
@@ -375,6 +396,20 @@ export class RefundService {
     const row = cur.rows[0];
     if (!row) return 'ignored';
     if (row.status === 'succeeded' || row.status === 'failed' || row.status === 'canceled') {
+      if ((row.status === 'succeeded') !== (input.result === 'succeeded')) {
+        await withTenantTransaction(this.appPool, tenantId, (c) =>
+          recordProviderConflict(c, {
+            tenantId,
+            provider: this.provider.name,
+            providerRef: input.providerRef ?? null,
+            subjectType: 'refund',
+            subjectId: input.refundId,
+            conflict: `${row.status}_then_${input.result}`,
+            amount: row.amount,
+            currency: row.currency,
+          })
+        );
+      }
       return 'ignored_out_of_order';
     }
     if (row.status !== 'processing' && row.status !== 'indeterminate') {

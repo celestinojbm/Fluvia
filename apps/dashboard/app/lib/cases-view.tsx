@@ -17,6 +17,77 @@ import { AckButton, AdjustmentDecision, ProposeForm, ResolveForm } from './case-
  * roles con `reconciliation:manage` (`canManage`, hint de UX); la API decide.
  */
 
+const CASE_TYPE: Record<Locale, Record<string, string>> = {
+  es: {
+    reconciliation_discrepancy: 'Diferencia de conciliación',
+    provider_conflict: 'El proveedor contradice lo registrado',
+  },
+  en: {
+    reconciliation_discrepancy: 'Reconciliation discrepancy',
+    provider_conflict: 'Provider contradicts our record',
+  },
+};
+const caseTypeLabel = (type: string, locale: Locale): string => CASE_TYPE[locale][type] ?? type;
+
+const SUBJECT: Record<
+  Locale,
+  Record<'payment_attempt' | 'refund' | 'payout' | 'dispute', string>
+> = {
+  es: {
+    payment_attempt: 'Cobro',
+    refund: 'Devolución',
+    payout: 'Pago al banco',
+    dispute: 'Disputa',
+  },
+  en: { payment_attempt: 'Charge', refund: 'Refund', payout: 'Payout', dispute: 'Dispute' },
+};
+
+const DISCREPANCY: Record<Locale, Record<string, string>> = {
+  es: {
+    amount_mismatch: 'El importe no coincide',
+    currency_mismatch: 'La moneda no coincide',
+    missing_in_ledger: 'Está en el proveedor y no en el libro',
+    missing_at_provider: 'Está en el libro y no en el proveedor',
+    second_charge_reference: 'El proveedor informa otro cargo por el mismo cobro',
+    dispute_exceeds_charge: 'Se disputa un cobro que ya se había devuelto',
+    dispute_charge_mismatch: 'Se disputa un cobro que aquí no consta como cobrado',
+  },
+  en: {
+    amount_mismatch: 'Amounts differ',
+    currency_mismatch: 'Currencies differ',
+    missing_in_ledger: 'At the provider, not in the ledger',
+    missing_at_provider: 'In the ledger, not at the provider',
+    second_charge_reference: 'The provider reports another charge for the same payment',
+    dispute_exceeds_charge: 'Dispute on a charge that was already refunded',
+    dispute_charge_mismatch: 'Dispute on a charge not recorded as paid here',
+  },
+};
+const OUTCOME: Record<Locale, Record<string, string>> = {
+  es: {
+    succeeded: 'realizado',
+    paid: 'pagado',
+    failed: 'fallido',
+    canceled: 'cancelado',
+    expired: 'vencido',
+    won: 'ganada',
+    lost: 'perdida',
+  },
+  en: { canceled: 'cancelled' },
+};
+
+/** `failed_then_succeeded` ⇒ «Registrado: fallido. El proveedor informa después: realizado». */
+function discrepancyLabel(status: string | null, locale: Locale): string {
+  if (!status) return '—';
+  const known = DISCREPANCY[locale][status];
+  if (known) return known;
+  const [was, now] = status.split('_then_');
+  if (!was || !now) return status;
+  const word = (v: string): string => OUTCOME[locale][v] ?? v;
+  return locale === 'es'
+    ? `Registrado: ${word(was)}. El proveedor informa después: ${word(now)}`
+    : `Recorded: ${word(was)}. The provider later reported: ${word(now)}`;
+}
+
 function shortId(v: string): string {
   return v.length > 12 ? `${v.slice(0, 8)}…${v.slice(-4)}` : v;
 }
@@ -122,7 +193,7 @@ export function CasesList({
                         <code>{shortId(c.id)}</code>
                       </a>
                     </td>
-                    <td>{c.case_type}</td>
+                    <td>{caseTypeLabel(c.case_type, locale)}</td>
                     <td>
                       <SeverityBadge sev={c.severity} t={t} />
                     </td>
@@ -250,9 +321,17 @@ export function CaseDetail({
       <section className="card" aria-label={t.caseDetail}>
         <dl className="kv">
           <dt>{t.colType}</dt>
-          <dd>{kase.case_type}</dd>
+          <dd>{caseTypeLabel(kase.case_type, locale)}</dd>
           <dt>{t.fldDiscrepancy}</dt>
-          <dd>{kase.discrepancy_status ?? '—'}</dd>
+          <dd>{discrepancyLabel(kase.discrepancy_status, locale)}</dd>
+          {kase.subject_type && kase.subject_id ? (
+            <>
+              <dt>{SUBJECT[locale][kase.subject_type]}</dt>
+              <dd>
+                <code>{kase.subject_id}</code>
+              </dd>
+            </>
+          ) : null}
           <dt>{t.fldProviderRef}</dt>
           <dd>{kase.provider_ref ? <code>{kase.provider_ref}</code> : '—'}</dd>
           <dt>{t.colLedger}</dt>

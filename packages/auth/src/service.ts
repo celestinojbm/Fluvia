@@ -804,17 +804,24 @@ export class AuthService {
     });
   }
 
-  /** Deshabilita MFA. Exige un TOTP valido (un backup code NO basta para apagarla). */
+  /**
+   * Deshabilita MFA. Exige un TOTP valido (un backup code NO basta para apagarla)
+   * y cada codigo errado cuenta para el mismo bloqueo que el login y el step-up.
+   */
   async disableMfa(
     userId: string,
     code: string,
     meta: { ip?: string; userAgent?: string; requestId?: string } = {}
   ): Promise<void> {
-    return this.withTx(async (c) => {
+    // El fallo se devuelve (no se lanza) para que el contador quede commiteado.
+    const failure = await this.withTx(async (c): Promise<Error | null> => {
       const user = await this.lockUserForMfa(c, userId);
+      if (user.locked_until && user.locked_until.getTime() > Date.now()) {
+        throw new AccountLockedError();
+      }
       if (!user.totp_enabled_at) throw new MfaNotEnabledError();
       const step = this.matchActiveTotp(user, code);
-      if (step === null) throw new InvalidMfaCodeError();
+      if (step === null) return this.prepareMfaFailure(c, user, meta);
       await c.query(
         `UPDATE users
          SET totp_secret_enc = NULL, totp_pending_secret_enc = NULL,
@@ -834,7 +841,9 @@ export class AuthService {
         resourceId: userId,
         riskLevel: 'high',
       });
+      return null;
     });
+    if (failure) throw failure;
   }
 
   /** Step-up: refresca mfa_verified_at de la sesion con un TOTP fresco. */

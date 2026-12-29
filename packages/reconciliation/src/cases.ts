@@ -37,7 +37,11 @@ export interface OperationalCaseDto {
   caseType: string;
   severity: CaseSeverity;
   status: CaseStatus;
-  reconciliationEntryId: string;
+  /** Solo en `reconciliation_discrepancy`. */
+  reconciliationEntryId: string | null;
+  /** Solo en `provider_conflict`: el recurso que el proveedor contradice. */
+  subjectType: string | null;
+  subjectId: string | null;
   reportId: string | null;
   provider: string | null;
   providerRef: string | null;
@@ -67,7 +71,9 @@ interface CaseRow {
   case_type: string;
   severity: CaseSeverity;
   status: CaseStatus;
-  reconciliation_entry_id: string;
+  reconciliation_entry_id: string | null;
+  subject_type: string | null;
+  subject_id: string | null;
   report_id: string | null;
   provider: string | null;
   provider_ref: string | null;
@@ -87,7 +93,7 @@ interface CaseRow {
 
 const CASE_COLUMNS = `id, case_type, severity, status, reconciliation_entry_id, report_id,
   provider, provider_ref, discrepancy_status, ledger_amount::text, provider_amount::text,
-  ledger_currency, provider_currency,
+  ledger_currency, provider_currency, subject_type, subject_id,
   assignee_user_id, resolution, resolved_by_user_id, version, created_at, acknowledged_at, resolved_at`;
 
 function toDto(r: CaseRow): OperationalCaseDto {
@@ -97,6 +103,8 @@ function toDto(r: CaseRow): OperationalCaseDto {
     severity: r.severity,
     status: r.status,
     reconciliationEntryId: r.reconciliation_entry_id,
+    subjectType: r.subject_type,
+    subjectId: r.subject_id,
     reportId: r.report_id,
     provider: r.provider,
     providerRef: r.provider_ref,

@@ -5,6 +5,7 @@ import { Money } from '@fluvia/money';
 import { InsufficientPayoutBalanceError, PayoutNotFoundError } from './errors.js';
 import { isFlowSuspendedDbError } from './kill-switch.js';
 import { isMerchantFrozenDbError } from './merchant-frozen.js';
+import { recordProviderConflict } from './provider-conflict.js';
 import type { PaymentProvider } from './provider.js';
 import { CircuitOpenError } from './resilience.js';
 import type { ExportRange, TxClient } from './service.js';
@@ -347,7 +348,23 @@ export class PayoutService {
     );
     const row = cur.rows[0];
     if (!row) return 'ignored';
-    if (row.status === 'paid' || row.status === 'failed') return 'ignored_out_of_order';
+    if (row.status === 'paid' || row.status === 'failed') {
+      if (row.status !== input.result) {
+        await withTenantTransaction(this.appPool, tenantId, (c) =>
+          recordProviderConflict(c, {
+            tenantId,
+            provider: this.provider.name,
+            providerRef: input.providerRef ?? null,
+            subjectType: 'payout',
+            subjectId: input.payoutId,
+            conflict: `${row.status}_then_${input.result}`,
+            amount: row.amount,
+            currency: row.currency,
+          })
+        );
+      }
+      return 'ignored_out_of_order';
+    }
     if (row.status !== 'in_transit' && row.status !== 'indeterminate') {
       // `requested`: el asiento de emisión aún no existe; la fase 2 debe correr
       // primero. El re-intento del inbox lo reintenta (backoff) sin perderlo.

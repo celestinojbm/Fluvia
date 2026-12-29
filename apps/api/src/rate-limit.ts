@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { RateLimitedError } from '@fluvia/auth';
 
@@ -124,6 +125,14 @@ export interface RateLimitCheck {
   rule: RateRule;
 }
 
+/** Regla + huella del sujeto: correlaciona sin escribir el correo en el registro. */
+function loggableBucket(key: string): string {
+  const at = key.lastIndexOf('@');
+  if (at === -1) return key;
+  const cut = key.lastIndexOf(':', at) + 1;
+  return `${key.slice(0, cut)}#${createHash('sha256').update(key.slice(cut)).digest('hex').slice(0, 12)}`;
+}
+
 /**
  * preHandler Fastify: aplica un conjunto de reglas; al exceder cualquiera
  * responde 429 `rate_limited` (catalogo) con Retry-After.
@@ -136,7 +145,7 @@ export function rateLimit(limiter: RateLimiter, checks: RateLimitCheck[]) {
       const retryAfter = await limiter.hit(key, check.rule);
       if (retryAfter !== null) {
         reply.header('retry-after', String(retryAfter));
-        req.log.warn({ bucket: key }, 'rate limit exceeded');
+        req.log.warn({ bucket: loggableBucket(key) }, 'rate limit exceeded');
         throw new RateLimitedError(retryAfter);
       }
     }
@@ -153,4 +162,27 @@ export function emailKey(prefix: string) {
 
 export function ipKey(prefix: string) {
   return (req: FastifyRequest): string => `${prefix}:${req.ip}`;
+}
+
+/**
+ * Límite por el RECURSO de la ruta (enlace, sesión, mesa) y no por la IP: el
+ * plano público llega por el servidor web del checkout, que para la API es una
+ * sola IP; un tope por IP cortaría a todos los compradores a la vez.
+ */
+export function paramKey(prefix: string, param: string) {
+  return (req: FastifyRequest): string | null => {
+    const value = (req.params as Record<string, string | undefined> | null)?.[param];
+    if (!value) return null;
+    // Un UUID vale igual en mayúsculas: sin normalizar, cada grafía abre un cupo.
+    return `${prefix}:#${createHash('sha256').update(value.toLowerCase()).digest('hex').slice(0, 24)}`;
+  };
+}
+
+/** preHandler con UNA regla por recurso y minuto. */
+export function perResource(limiter: RateLimiter, prefix: string, param: string, max: number) {
+  return {
+    preHandler: rateLimit(limiter, [
+      { keyOf: paramKey(prefix, param), rule: { max, windowMs: 60_000 } },
+    ]),
+  };
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState } from 'react';
 import { formatAmount } from '../../lib/money-format';
 
@@ -61,12 +62,23 @@ export function MenuClient({
 }) {
   const [cat, setCat] = useState<string | null>(null);
   const [open, setOpen] = useState<PublicMenuItem | null>(null);
-  const [cart, setCart] = useState<CartLine[]>([]);
+  const [picked, setCart] = useState<CartLine[]>([]);
   const [name, setName] = useState('');
   const [step, setStep] = useState<'menu' | 'review'>('menu');
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const keyRef = useRef<string | null>(null);
+  const router = useRouter();
+  // El pedido se valora con el menú VIGENTE: al recargarlo, cambian los precios
+  // y sale lo que ya no se ofrece.
+  const cart = useMemo(
+    () =>
+      picked.flatMap((l) => {
+        const item = menu.find((m) => m.id === l.item.id);
+        return item ? [{ ...l, item }] : [];
+      }),
+    [picked, menu]
+  );
   const cats = useMemo(() => [...new Set(menu.map((m) => m.category_name ?? 'Otros'))], [menu]);
   const currency = menu[0]?.currency ?? 'USD';
   const total = cart.reduce((s, l) => s + unitOf(l) * l.qty, 0);
@@ -111,16 +123,24 @@ export function MenuClient({
       return;
     }
     const code = body?.error?.code;
+    // Sin respuesta clara la clave se conserva (el pedido puede estar entrando);
+    // un rechazo firme permite otro intento.
+    const unsettled =
+      res.status >= 500 || code === 'processing_in_flight' || code === 'rate_limited';
+    if (!unsettled && code !== 'idempotency_key_reuse') keyRef.current = null;
+    if (!unsettled && (res.status === 409 || code === 'product_unavailable')) router.refresh();
     setError(
       code === 'conflict' || code === 'invalid_state_transition'
-        ? 'Los precios cambiaron. Revisa tu pedido: recargamos el menú.'
-        : code === 'modifier_selection_invalid'
-          ? 'Falta elegir una opción obligatoria.'
-          : code === 'product_unavailable'
-            ? 'Algo de tu pedido ya no está disponible.'
-            : res.status === 502
-              ? 'Sin respuesta. Toca «Confirmar» de nuevo: no se duplicará tu pedido.'
-              : 'No pudimos crear el pedido. Pide ayuda al personal.'
+        ? 'El menú cambió. Lo actualizamos: revisa tu pedido y confírmalo de nuevo.'
+        : code === 'idempotency_key_reuse'
+          ? 'Tu pedido anterior sí llegó. Consulta al personal antes de pedir otra vez.'
+          : code === 'modifier_selection_invalid'
+            ? 'Falta elegir una opción obligatoria.'
+            : code === 'product_unavailable'
+              ? 'Algo de tu pedido ya no está disponible.'
+              : unsettled
+                ? 'Sin respuesta todavía. Espera unos segundos y toca «Confirmar» de nuevo: no se duplicará tu pedido.'
+                : 'No pudimos crear el pedido. Pide ayuda al personal.'
     );
   }
 

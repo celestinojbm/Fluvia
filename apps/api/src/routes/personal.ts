@@ -158,6 +158,8 @@ export function registerPersonalRoutes(
   app: FastifyInstance,
   deps: {
     personal: PersonalServices;
+    /** Permite elegir el perfil de riesgo sintético. Solo local/test. */
+    sandboxSimulation?: boolean;
     rateLimits?: AuthRateLimits;
     limiter?: RateLimiter;
     /** Tiendas Fluvia (plano del cliente), si el servidor las cablea. */
@@ -261,7 +263,8 @@ export function registerPersonalRoutes(
         email: b.email,
         password: b.password,
         displayName: b.display_name,
-        syntheticRiskProfile: b.synthetic_risk_profile ?? 'B',
+        // El perfil sintético decide el crédito: solo se elige en local/test.
+        syntheticRiskProfile: (deps.sandboxSimulation && b.synthetic_risk_profile) || 'B',
       },
       ctx(req)
     );

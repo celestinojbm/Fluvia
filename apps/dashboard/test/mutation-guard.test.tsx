@@ -218,16 +218,16 @@ describe('GET /logout: una navegación ajena no cierra la sesión', () => {
     logoutGet(new Request(`${DASH}/logout`, { headers: site ? { 'sec-fetch-site': site } : {} }));
 
   for (const site of ['cross-site', 'same-site']) {
-    it(`${site}: conserva la cookie y vuelve al panel`, () => {
-      const res = logout(site);
+    it(`${site}: conserva la cookie y vuelve al panel`, async () => {
+      const res = await logout(site);
       expect(res.headers.get('set-cookie')).toBeNull();
       expect(res.headers.get('location')).toBe(`${DASH}/`);
     });
   }
 
   for (const site of ['same-origin', 'none', undefined]) {
-    it(`${site ?? 'sin Fetch Metadata'}: cierra sesión`, () => {
-      const res = logout(site);
+    it(`${site ?? 'sin Fetch Metadata'}: cierra sesión`, async () => {
+      const res = await logout(site);
       expect(res.headers.get('set-cookie')).toMatch(/^fluvia_session=;.*Max-Age=0/i);
       expect(res.headers.get('location')).toBe(`${DASH}/login`);
     });

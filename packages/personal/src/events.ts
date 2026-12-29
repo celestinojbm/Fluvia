@@ -130,7 +130,7 @@ export class ProviderEventService {
         status: string;
         late: boolean;
       }>(
-        `SELECT *, received_at < now() - interval '1 minute' AS late
+        `SELECT *, status <> 'received' OR received_at < now() - interval '1 minute' AS late
            FROM program_provider_events WHERE id = $1 AND tenant_id = $2`,
         [rowId, tenantId]
       );

@@ -15,6 +15,7 @@ import { buildApp } from '../src/app.js';
  */
 
 let app: FastifyInstance;
+let liveApp: FastifyInstance;
 let appPool: Pool;
 let authPool: Pool;
 let adminPool: Pool;
@@ -85,7 +86,14 @@ beforeAll(async () => {
       mfaPerIp: { max: 10_000, windowMs: 60_000 },
     },
   });
-  await app.ready();
+  liveApp = buildApp({
+    config: { ...config, env: 'production' },
+    appPool,
+    authService: new AuthService(authPool),
+    identityService: new IdentityService(appPool),
+    apiKeyService: new ApiKeyService(appPool),
+  });
+  await Promise.all([app.ready(), liveApp.ready()]);
   orgA = await createOrg('Commerce A');
   orgB = await createOrg('Commerce B');
   const m = await adminPool.query<{ id: string }>(
@@ -100,7 +108,7 @@ beforeAll(async () => {
 }, 40_000);
 
 afterAll(async () => {
-  await app.close();
+  await Promise.all([app.close(), liveApp.close()]);
   await Promise.all([appPool.end(), authPool.end(), adminPool.end()]);
 });
 
@@ -372,6 +380,14 @@ describe('comprador: resumen del pedido y cuotas simuladas', () => {
     expect(view.json().order.total).toBe(10_000);
     expect(view.json().installments.eligible).toBe(true);
     expect(view.json().installments.simulated).toBe(true);
+    // Fuera de local/test el mismo pedido no ofrece cuotas simuladas.
+    const real = await liveApp.inject({
+      method: 'GET',
+      url: `/v1/checkout_sessions/${sid}/order`,
+      headers: h,
+    });
+    expect(real.statusCode).toBe(200);
+    expect(real.json().installments).toMatchObject({ eligible: false, allowed_counts: [] });
     const bad = await app.inject({
       method: 'GET',
       url: `/v1/checkout_sessions/${sid}/order`,

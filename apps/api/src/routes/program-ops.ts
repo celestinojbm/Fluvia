@@ -93,6 +93,11 @@ export function registerProgramOpsRoutes(
   }
 ): void {
   const { security, personal: p } = deps;
+  // Adelantar la fecha declara en mora o caduca antes de tiempo: solo local/test.
+  const maintenanceBody = AsOfBody.refine((b) => deps.sandboxSimulation || !b.as_of, {
+    path: ['as_of'],
+    message: 'as_of is only available in local and test environments',
+  });
   const guard = (perm: Permission, stepUp = false) => ({
     preHandler: stepUp
       ? [security.session, security.org(perm), security.stepUp]
@@ -489,7 +494,7 @@ export function registerProgramOpsRoutes(
     '/v1/programs/:orgId/maintenance/overdue',
     guard('program:credit_manage'),
     async (req) => {
-      const b = AsOfBody.parse(req.body ?? {});
+      const b = maintenanceBody.parse(req.body ?? {});
       return snake(
         await p.credit.markOverdue(tenant(req), b.as_of ? new Date(b.as_of) : new Date())
       );
@@ -500,7 +505,7 @@ export function registerProgramOpsRoutes(
     '/v1/programs/:orgId/maintenance/expire-authorizations',
     guard('program:cards_manage'),
     async (req) => {
-      const b = AsOfBody.parse(req.body ?? {});
+      const b = maintenanceBody.parse(req.body ?? {});
       return snake(
         await p.authorizations.expireStale(tenant(req), b.as_of ? new Date(b.as_of) : new Date())
       );

@@ -67,6 +67,22 @@ async function apiGet<T>(opts: ClientOptions, path: string): Promise<T | null> {
   }
 }
 
+/** Revoca la sesión en la API. Best-effort: la cookie se borra responda o no. */
+export async function revokeSession(cookieHeader: string | null): Promise<void> {
+  const token = /(?:^|;\s*)fluvia_session=([^;]+)/.exec(cookieHeader ?? '')?.[1];
+  if (!token) return;
+  try {
+    await fetch(`${apiBase()}/v1/auth/logout`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${decodeURIComponent(token)}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3_000),
+    });
+  } catch {
+    /* sin API la sesión caduca sola */
+  }
+}
+
 /** Login (solo la vía sin MFA entrega sesión; MFA queda fuera de alcance aquí). */
 export async function login(opts: {
   apiBase: string;
@@ -238,7 +254,10 @@ export interface OperationalCase {
   case_type: string;
   severity: CaseSeverity;
   status: CaseStatus;
-  reconciliation_entry_id: string;
+  reconciliation_entry_id: string | null;
+  /** Solo en `provider_conflict`: el recurso que el proveedor contradice. */
+  subject_type?: 'payment_attempt' | 'refund' | 'payout' | 'dispute' | null;
+  subject_id?: string | null;
   report_id: string | null;
   provider: string | null;
   provider_ref: string | null;

@@ -8,6 +8,7 @@ import {
   CaseAdjustmentService,
   HumanActorRequiredError,
   InvalidAdjustmentTransitionError,
+  InvalidCaseTransitionError,
   OperationalCaseService,
   ReconciliationService,
   SelfApprovalError,
@@ -197,6 +198,27 @@ describe('four-eyes de ajustes de caso', () => {
       u1
     );
     expect(second.status).toBe('proposed');
+  });
+
+  it('no asienta dinero si el caso ya se resolvió por otra vía', async () => {
+    const caseId = await caseFromDiscrepancy();
+    const adj = await adjustments.propose(
+      org,
+      caseId,
+      {
+        amount: 9_000n,
+        currency: 'COP',
+        direction: 'debit_differences',
+        reason: 'Diferencia del proveedor',
+      },
+      u1
+    );
+    await cases.resolve(org, caseId, 'El proveedor corrigió su archivo', u2);
+    await expect(adjustments.approve(org, adj.id, u2)).rejects.toBeInstanceOf(
+      InvalidCaseTransitionError
+    );
+    expect(await ledgerAsiento(adj.id)).toBeNull();
+    expect((await cases.get(org, caseId)).resolution).toBe('El proveedor corrigió su archivo');
   });
 
   it('isolates by tenant', async () => {

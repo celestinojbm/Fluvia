@@ -77,6 +77,13 @@ intent. La conciliación compara la liquidación pactada, si existe (0082).
 - Aplicar en ventana de mantenimiento: crea un índice sobre `payment_attempts` sin `CONCURRENTLY`.
 - `list_tenants_with_uncertain_payments()` incluye los `submitted` de más de 30 minutos (última consulta hace más de 15): un webhook perdido ya no deja el cobro sin cerrar.
 
+### Contradicciones del proveedor y disputas (0086)
+
+- `operational_cases` admite `provider_conflict` (`subject_type` + `subject_id`): el proveedor informa lo contrario de lo registrado (`failed_then_succeeded`, `paid_then_failed`, `won_then_lost`…), otro cargo por el mismo intento (`second_charge_reference`) una disputa sobre un cobro ya devuelto (`dispute_exceeds_charge`) o sobre uno que Fluvia no tiene por cobrado (`dispute_charge_mismatch`, queda sin vincular). Uno por recurso y contradicción; **no mueve dinero**.
+- `disputes.payment_intent_id`: el cobro disputado, cuando el banco lo identifica. Lo abierto, en revisión o perdido ocupa cupo de devolución (`fluvia_refund_live_reservation_guard`); una disputa ganada lo libera. Una devolución pedida antes de la disputa y aún sin enviar se cancela (`charge_disputed`).
+- `sweep_settlement_reports()` concilia un reporte cuando lleva 15 minutos sin líneas nuevas, o un día si no llegó ninguna, contados como pronto desde el cierre del periodo. `POST …/reconcile` sigue cerrándolo al momento.
+- Una línea de liquidación repetida con otros datos se rechaza (`settlement_line_conflict`, 409).
+
 ### `credit_plans.interest_bps` (0084, #95)
 
 El interés de un plan del programa de crédito pasa por el guard de cargos al cliente

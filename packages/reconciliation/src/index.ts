@@ -41,6 +41,14 @@ export class ReportAlreadyReconciledError extends Error {
   }
 }
 
+/** El proveedor manda otra vez una referencia, con datos distintos a los guardados. */
+export class SettlementLineConflictError extends Error {
+  constructor(providerRef: string) {
+    super(`Settlement line ${providerRef} was already received with different data`);
+    this.name = 'SettlementLineConflictError';
+  }
+}
+
 export interface CreateReportInput {
   provider: string;
   currency: string;
@@ -155,7 +163,26 @@ export class ReconciliationService {
             l.settledAt,
           ]
         );
-        inserted += res.rowCount ?? 0;
+        if (res.rowCount) {
+          inserted += 1;
+          continue;
+        }
+        // Repetir la MISMA línea es inofensivo; quedarse con la primera cuando
+        // difieren daría por conciliado algo que el proveedor ya corrigió.
+        const same = await c.query(
+          `SELECT 1 FROM settlement_lines
+            WHERE report_id = $1 AND provider = $2 AND provider_ref = $3
+              AND amount = $4 AND fee = $5 AND settled_at = $6`,
+          [
+            reportId,
+            report.provider,
+            l.providerRef,
+            l.amount.toString(),
+            (l.fee ?? 0n).toString(),
+            l.settledAt,
+          ]
+        );
+        if (!same.rowCount) throw new SettlementLineConflictError(l.providerRef);
       }
       return inserted;
     });
