@@ -68,3 +68,9 @@ intent fijó al crearse (0073). Reglas del motor:
 
 El ledger registra solo la moneda del cobro; el lado de la moneda de pago vive en el
 intent. La conciliación compara la liquidación pactada, si existe (0082).
+
+### `credit_plans.interest_bps` (0084, #95)
+
+El interés de un plan del programa de crédito pasa por el guard de cargos al cliente
+(0077), como toda columna de cargo. El programa no tiene país, así que el guard recibe
+`NULL` y falla cerrado: solo entra `0`; cualquier interés se rechaza con `FV456`.
