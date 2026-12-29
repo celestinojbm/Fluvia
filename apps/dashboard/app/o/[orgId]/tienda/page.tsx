@@ -250,6 +250,7 @@ export default async function ShopAdminPage({ params }: { params: Promise<{ orgI
                             ord.payment_state === 'paid' ||
                             ord.payment_state === 'partially_refunded'
                           }
+                          refunded={ord.payment_state === 'refunded'}
                           canEdit={canEdit}
                         />
                       </td>

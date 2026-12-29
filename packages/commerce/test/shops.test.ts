@@ -357,10 +357,37 @@ describe('carrito y pedido', () => {
     await expect(shops.setFulfillment(org, o2.orderId, 'received')).rejects.toBeInstanceOf(
       ShopOrderStateError
     );
+    // Cobrado no se cancela la entrega; devuelto por completo, sí.
+    await expect(shops.setFulfillment(org, o2.orderId, 'cancelled')).rejects.toBeInstanceOf(
+      ShopOrderStateError
+    );
     const ret = await shops.requestReturn(program, c.id, o2.orderId, 'Llegó con un golpe');
     expect(ret.returnReason).toBe('Llegó con un golpe');
     const admin = await shops.adminOrders(org);
     expect(admin.find((x) => x.orderId === o2.orderId)!.returnRequestedAt).not.toBeNull();
+  });
+
+  it('un pedido devuelto por completo deja cancelar la entrega pendiente', async () => {
+    const c = buyer();
+    const p = await product(1_000n, { stock: 4 });
+    await listing(p.id);
+    await shops.setCartItem(program, c.id, { slug, productId: p.id, quantity: 1 });
+    const { order } = await shops.createOrder(program, c, {
+      slug,
+      currency: 'VES',
+      expectedTotal: 1_000n,
+      fulfillment: 'pickup',
+      idempotencyKey: `k-${randomUUID()}`,
+    });
+    const s = await links.createSessionFromLink(order.paymentLinkId);
+    await checkout.confirmByClientSecret(s.checkoutSessionId, s.clientSecret, 'tok_approve');
+    await ctx.admin.query(
+      `UPDATE payment_intents SET status = 'refunded', amount_refunded = amount
+        WHERE payment_link_id = $1`,
+      [order.paymentLinkId]
+    );
+    const done = await shops.setFulfillment(org, order.orderId, 'cancelled');
+    expect(done.fulfillmentStatus).toBe('cancelled');
   });
 
   it('pago rechazado deja el pedido pendiente de pago; incierto queda «en confirmación»', async () => {

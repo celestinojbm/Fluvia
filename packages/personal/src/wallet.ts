@@ -131,6 +131,7 @@ interface TransferRow {
   currency: string;
   amount: string;
   status: TransferDto['status'];
+  provider_ref: string | null;
   failure_code: string | null;
   note: string | null;
   created_at: Date;
@@ -185,6 +186,24 @@ function maskDestination(destination: string): string {
   if (destination.startsWith('sim:')) return destination;
   const tail = destination.replace(/\s+/g, '').slice(-4);
   return `•••• ${tail}`;
+}
+
+/**
+ * El proveedor contradice un resultado ya registrado. El dinero no se mueve
+ * solo: lo decide una persona con la evidencia delante.
+ */
+async function openContradictionCase(
+  c: PoolClient,
+  input: {
+    tenantId: string;
+    consumerId: string;
+    subjectType: string;
+    subjectId: string;
+    summary: string;
+    evidence: Record<string, unknown>;
+  }
+): Promise<void> {
+  await openCase(c, { ...input, caseType: 'reconciliation_mismatch', severity: 'high' });
 }
 
 /** Traduce el guard del ledger a un error de dominio. */
@@ -300,7 +319,8 @@ export class WalletService {
    * Aplica la confirmación/fallo de un ingreso DENTRO de la transacción del
    * procesador de eventos. Idempotente: el asiento usa clave por ingreso y un
    * ingreso ya resuelto no vuelve a acreditar (eventos duplicados con otro id
-   * o fuera de orden ⇒ `ignored_out_of_order`).
+   * o fuera de orden ⇒ `ignored_out_of_order`). Si el resultado nuevo
+   * CONTRADICE al registrado, no se mueve dinero: se abre un caso.
    */
   async applyFundingResult(
     c: PoolClient,
@@ -312,15 +332,39 @@ export class WalletService {
       currency?: string;
       failureCode?: string;
     }
-  ): Promise<'applied' | 'ignored_out_of_order' | 'unmatched'> {
+  ): Promise<'applied' | 'already_applied' | 'ignored_out_of_order' | 'unmatched'> {
     const res = await c.query<FundingRow>(
       `SELECT * FROM wallet_fundings WHERE tenant_id = $1 AND provider_ref = $2 FOR UPDATE`,
       [tenantId, input.providerRef]
     );
     const row = res.rows[0];
     if (!row) return 'unmatched';
-    if (row.status !== 'pending') return 'ignored_out_of_order';
     const currency = row.currency.trim();
+    if (row.status !== 'pending') {
+      const sameAmount =
+        (input.amount === undefined || input.amount === toBig(row.amount)) &&
+        (input.currency === undefined || input.currency === currency);
+      if (row.status !== input.result || !sameAmount) {
+        await openContradictionCase(c, {
+          tenantId,
+          consumerId: row.consumer_id,
+          subjectType: 'wallet_funding',
+          subjectId: row.id,
+          summary: `Ingreso registrado como ${row.status}; el proveedor informa después ${input.result}.`,
+          evidence: {
+            recorded: { status: row.status, amount: String(row.amount), currency },
+            reported: {
+              result: input.result,
+              amount: input.amount?.toString() ?? null,
+              currency: input.currency ?? null,
+              failure_code: input.failureCode ?? null,
+            },
+          },
+        });
+        return 'ignored_out_of_order';
+      }
+      return 'already_applied';
+    }
     if (input.result === 'confirmed') {
       if (
         (input.amount !== undefined && input.amount !== toBig(row.amount)) ||
@@ -393,7 +437,15 @@ export class WalletService {
       );
       if (prior.rows[0]) {
         const p = prior.rows[0];
-        if (String(p.amount) !== input.amount.toString() || p.currency.trim() !== input.currency) {
+        const same = await c.query(
+          `SELECT 1 FROM consumers WHERE tenant_id = $1 AND id = $2 AND email = $3`,
+          [tenantId, p.counterparty_consumer_id, input.toEmail.trim().toLowerCase()]
+        );
+        if (
+          !same.rowCount ||
+          String(p.amount) !== input.amount.toString() ||
+          p.currency.trim() !== input.currency
+        ) {
           throw new IdempotencyMismatchError();
         }
         return transferDto(p, consumerId);
@@ -468,7 +520,12 @@ export class WalletService {
       );
       if (prior.rows[0]) {
         const p = prior.rows[0];
-        if (String(p.amount) !== input.amount.toString() || p.currency.trim() !== input.currency) {
+        if (
+          p.kind !== 'withdrawal' ||
+          String(p.amount) !== input.amount.toString() ||
+          p.currency.trim() !== input.currency ||
+          p.destination_masked !== maskDestination(input.destination)
+        ) {
           throw new IdempotencyMismatchError();
         }
         return { row: p, fresh: false };
@@ -539,10 +596,12 @@ export class WalletService {
     id: string,
     consumerId: string
   ): Promise<void> {
-    await c.query(
+    const marked = await c.query(
       `UPDATE wallet_transfers SET status = 'indeterminate' WHERE id = $1 AND status = 'processing'`,
       [id]
     );
+    // Un evento del banco lo resolvió mientras tanto: ya no hay nada incierto.
+    if (!marked.rowCount) return;
     await openCase(c, {
       tenantId,
       consumerId,
@@ -556,7 +615,8 @@ export class WalletService {
 
   /**
    * Aplica un resultado VERIFICADO (respuesta, consulta o evento) de un retiro.
-   * Idempotente: un retiro ya terminal ignora resultados tardíos.
+   * Idempotente: un retiro ya terminal no cambia por un resultado tardío; si
+   * lo CONTRADICE (p. ej. el banco devuelve lo que confirmó), se abre un caso.
    */
   async applyWithdrawalOutcome(
     c: PoolClient,
@@ -570,8 +630,27 @@ export class WalletService {
     );
     const row = res.rows[0];
     if (!row) return 'unmatched';
-    if (row.status === 'completed' || row.status === 'failed') return 'ignored_out_of_order';
     if (decision.outcome === 'pending') return 'ignored_out_of_order';
+    if (row.status === 'completed' || row.status === 'failed') {
+      if ((row.status === 'completed') !== (decision.outcome === 'approved')) {
+        await openContradictionCase(c, {
+          tenantId,
+          consumerId: row.consumer_id,
+          subjectType: 'wallet_transfer',
+          subjectId: row.id,
+          summary: `Retiro registrado como ${row.status}; el proveedor informa después lo contrario.`,
+          evidence: {
+            recorded: { status: row.status, provider_ref: row.provider_ref },
+            reported: {
+              outcome: decision.outcome,
+              provider_ref: decision.providerRef,
+              failure_code: decision.failureCode ?? null,
+            },
+          },
+        });
+      }
+      return 'ignored_out_of_order';
+    }
     const amount = Money.of(row.amount, row.currency.trim());
     const ok = decision.outcome === 'approved';
     await this.posting.post(c, ok ? 'withdrawal.settle' : 'withdrawal.fail', {
@@ -619,19 +698,30 @@ export class WalletService {
     tenantId: string
   ): Promise<{ resolved: number; stillUncertain: number }> {
     const pending = await withProgramTx(this.appPool, tenantId, null, async (c) => {
-      const res = await c.query<{ id: string }>(
-        `SELECT id FROM wallet_transfers WHERE tenant_id = $1 AND kind = 'withdrawal'
-           AND status IN ('indeterminate', 'processing') ORDER BY created_at LIMIT 100`,
+      const res = await c.query<{ id: string; consumer_id: string; interrupted: boolean }>(
+        `SELECT id, consumer_id,
+                status = 'processing' AND created_at < now() - interval '5 minutes' AS interrupted
+           FROM wallet_transfers WHERE tenant_id = $1 AND kind = 'withdrawal'
+            AND status IN ('indeterminate', 'processing') ORDER BY created_at LIMIT 100`,
         [tenantId]
       );
-      return res.rows.map((r) => r.id);
+      return res.rows;
     });
     let resolved = 0;
     let still = 0;
-    for (const id of pending) {
-      const decision = await this.funding.queryWithdrawal(id).catch(() => null);
+    for (const { id, consumer_id, interrupted } of pending) {
+      // `undefined`: el proveedor no contestó. No dice nada del retiro, así que
+      // una caída suya no convierte en incierto a ninguno.
+      const decision = await this.funding.queryWithdrawal(id).catch(() => undefined);
       if (!decision || decision.outcome === 'pending') {
         still++;
+        // Ni resultado ni rastro en el proveedor pasados 5 minutos: el proceso
+        // murió a medias. Sin caso, nadie sabría que hay dinero retenido.
+        if (decision === null && interrupted) {
+          await withProgramTx(this.appPool, tenantId, null, (c) =>
+            this.markWithdrawalUncertain(c, tenantId, id, consumer_id)
+          );
+        }
         continue;
       }
       const out = await withProgramTx(this.appPool, tenantId, null, (c) =>

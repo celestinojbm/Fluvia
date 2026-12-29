@@ -1189,7 +1189,8 @@ export class ShopService {
 
   /**
    * Avance de la entrega por el comercio. Preparar/entregar exige un pedido
-   * COBRADO (estado derivado): nunca se entrega lo que no se cobró.
+   * COBRADO (estado derivado): nunca se entrega lo que no se cobró. Se cancela
+   * la entrega de lo que ya no está cobrado: venta anulada o devuelta entera.
    */
   async setFulfillment(
     tenantId: string,
@@ -1200,7 +1201,7 @@ export class ShopService {
     return withTenantTransaction(this.appPool, tenantId, async (c) => {
       const o = await this.orders.getIn(c, orderId);
       if (status === 'cancelled') {
-        if (o.payment.state !== 'cancelled') {
+        if (o.payment.state !== 'cancelled' && o.payment.state !== 'refunded') {
           throw new ShopOrderStateError('cancel the sale first (refund if it was charged)');
         }
       } else if (!['paid', 'partially_refunded'].includes(o.payment.state)) {

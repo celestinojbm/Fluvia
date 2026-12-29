@@ -128,16 +128,18 @@ export class ProviderEventService {
         event_type: keyof typeof schemas;
         payload: Record<string, unknown>;
         status: string;
-      }>(`SELECT * FROM program_provider_events WHERE id = $1 AND tenant_id = $2`, [
-        rowId,
-        tenantId,
-      ]);
+        late: boolean;
+      }>(
+        `SELECT *, received_at < now() - interval '1 minute' AS late
+           FROM program_provider_events WHERE id = $1 AND tenant_id = $2`,
+        [rowId, tenantId]
+      );
       return res.rows[0]!;
     });
     let status: IngestResult['status'];
     let detail: string | undefined;
     try {
-      status = await this.apply(tenantId, ev.event_type, ev.payload);
+      status = await this.apply(tenantId, ev.event_type, ev.payload, ev.late);
     } catch (err) {
       if (err instanceof Unmatched) {
         status = 'unmatched';
@@ -152,16 +154,28 @@ export class ProviderEventService {
         `UPDATE program_provider_events SET status = $2, detail = $3, processed_at = now() WHERE id = $1`,
         [rowId, status, detail ?? null]
       );
-      if (status === 'unmatched') {
-        await openCase(c, {
-          tenantId,
-          caseType: 'unmatched_provider_event',
-          severity: 'medium',
-          subjectType: 'provider_event',
-          subjectId: rowId,
-          summary: `Evento ${ev.event_type} sin objeto correspondiente (todavía): se reintentará.`,
-          evidence: { source: ev.source, event_id: ev.event_id, detail },
-        });
+      if (status === 'unmatched' || status === 'failed') {
+        // Un solo caso por evento: si Operaciones ya lo cerró, el reintento
+        // sigue en silencio en vez de reabrirlo en cada pasada.
+        const known = await c.query(
+          `SELECT 1 FROM program_cases WHERE tenant_id = $1 AND case_type = 'unmatched_provider_event'
+              AND subject_type = 'provider_event' AND subject_id = $2`,
+          [tenantId, rowId]
+        );
+        if (!known.rowCount) {
+          await openCase(c, {
+            tenantId,
+            caseType: 'unmatched_provider_event',
+            severity: 'medium',
+            subjectType: 'provider_event',
+            subjectId: rowId,
+            summary:
+              status === 'unmatched'
+                ? `Evento ${ev.event_type} sin objeto correspondiente (todavía): se reintentará.`
+                : `Evento ${ev.event_type} que no se pudo aplicar: se reintentará.`,
+            evidence: { source: ev.source, event_id: ev.event_id, detail },
+          });
+        }
       } else if (status === 'applied' || status === 'ignored_out_of_order') {
         await autoResolveCase(
           c,
@@ -188,7 +202,8 @@ export class ProviderEventService {
   private async apply(
     tenantId: string,
     type: keyof typeof schemas,
-    raw: Record<string, unknown>
+    raw: Record<string, unknown>,
+    late: boolean
   ): Promise<'applied' | 'ignored_out_of_order'> {
     switch (type) {
       case 'funding.confirmed':
@@ -199,15 +214,25 @@ export class ProviderEventService {
           currency?: string;
           failure_code?: string;
         };
-        const out = await withProgramTx(this.appPool, tenantId, null, (c) =>
-          this.deps.wallet.applyFundingResult(c, tenantId, {
+        const out = await withProgramTx(this.appPool, tenantId, null, async (c) => {
+          const r = await this.deps.wallet.applyFundingResult(c, tenantId, {
             providerRef: p.provider_ref,
             result: type === 'funding.confirmed' ? 'confirmed' : 'failed',
             ...(p.amount !== undefined ? { amount: p.amount } : {}),
             ...(p.currency ? { currency: p.currency } : {}),
             ...(p.failure_code ? { failureCode: p.failure_code } : {}),
-          })
-        );
+          });
+          if (r !== 'already_applied') return r;
+          // Otro evento ya dio este resultado, o fue ESTE y el proceso murió
+          // antes de anotarlo: entonces está aplicado (la conciliación lo exige).
+          const other = await c.query(
+            `SELECT 1 FROM program_provider_events
+              WHERE tenant_id = $1 AND event_type = $2 AND status = 'applied'
+                AND payload->>'provider_ref' = $3 LIMIT 1`,
+            [tenantId, type, p.provider_ref]
+          );
+          return other.rowCount ? 'ignored_out_of_order' : 'applied';
+        });
         if (out === 'unmatched') throw new Unmatched('funding_not_found_or_amount_mismatch');
         return out;
       }
@@ -235,6 +260,13 @@ export class ProviderEventService {
       }
       case 'authorization.request': {
         const p = schemas[type].parse(raw);
+        // La red espera segundos por una autorización. Retomada más tarde ya la
+        // dio por caducada: aprobarla retendría dinero de una compra que no
+        // ocurrió. Si llegó a decidirse, basta con anotarla.
+        if (late) {
+          const known = await this.deps.authorizations.findByNetworkRef(tenantId, p.network_ref);
+          return known ? 'applied' : 'ignored_out_of_order';
+        }
         await this.deps.authorizations.authorize(tenantId, {
           cardId: p.card_id,
           amount: p.amount,
@@ -290,15 +322,25 @@ export class ProviderEventService {
     }
   }
 
-  /** Reintento controlado de eventos sin objeto, en orden de ocurrencia. */
+  /**
+   * Reintento controlado de eventos sin objeto. Toma los que llevan más tiempo
+   * sin intentarse (así los que nunca casan no bloquean a los nuevos) y los
+   * aplica en orden de ocurrencia. Incluye los recibidos cuyo proceso murió
+   * antes de aplicarlos: el proveedor los da por entregados y no los repite.
+   */
   async retryUnmatched(
     tenantId: string,
     limit = 100
   ): Promise<{ applied: number; stillUnmatched: number }> {
     const ids = await withProgramTx(this.appPool, tenantId, null, async (c) => {
       const res = await c.query<{ id: string }>(
-        `SELECT id FROM program_provider_events WHERE tenant_id = $1 AND status IN ('unmatched', 'failed')
-          ORDER BY occurred_at, received_at LIMIT $2`,
+        `SELECT id FROM (
+           SELECT id, occurred_at, received_at FROM program_provider_events
+            WHERE tenant_id = $1
+              AND (status IN ('unmatched', 'failed')
+                   OR (status = 'received' AND received_at < now() - interval '1 minute'))
+            ORDER BY processed_at NULLS FIRST, occurred_at, received_at LIMIT $2) AS batch
+          ORDER BY occurred_at, received_at`,
         [tenantId, limit]
       );
       return res.rows.map((r) => r.id);
