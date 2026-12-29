@@ -7,7 +7,7 @@ import { isFlowSuspendedDbError } from './kill-switch.js';
 import { isMerchantFrozenDbError } from './merchant-frozen.js';
 import type { PaymentProvider } from './provider.js';
 import { CircuitOpenError } from './resilience.js';
-import type { TxClient } from './service.js';
+import type { ExportRange, TxClient } from './service.js';
 
 /**
  * Payouts como RECURSO gestionado (F4-07a) sobre las primitivas contables de
@@ -186,6 +186,22 @@ export class PayoutService {
           );
       return res.rows.map(toDto);
     });
+  }
+
+  /**
+   * F6.5D: filas para el export CSV. Client-bound, para que la lectura y su
+   * auditoría compartan transacción. Sin el tope de 100 de `list`: el caller
+   * decide el límite y detecta el exceso.
+   */
+  async listForExportIn(c: TxClient, range: ExportRange): Promise<PayoutDto[]> {
+    const res = await c.query<PayoutRow>(
+      `SELECT ${PAYOUT_COLUMNS} FROM payouts
+       WHERE ($1::timestamptz IS NULL OR created_at >= $1)
+         AND ($2::timestamptz IS NULL OR created_at < $2)
+       ORDER BY created_at DESC, id LIMIT $3`,
+      [range.createdFrom ?? null, range.createdTo ?? null, range.limit]
+    );
+    return res.rows.map(toDto);
   }
 
   /** Fase 2 — banco fuera de tx; cada paso contable es atómico (onPosted). */
