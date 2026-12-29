@@ -50,7 +50,7 @@ import {
 } from '@fluvia/payments-core';
 import { buildApp } from '../src/app.js';
 
-const CURRENCY = 'COP'; // exponente 0
+const CURRENCY = 'COP'; // exponente 2 (unidades menores = centavos)
 const AMOUNT = 50_000; // pago que se resuelve succeeded
 const AMOUNT_FAILED = 25_000; // pago que se resuelve failed
 const AGED_MIN = 40; // > 30 min: past-threshold del sweep

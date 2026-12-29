@@ -74,7 +74,7 @@ describe('ReconciliationDetail', () => {
     expect(matched.previousSibling?.textContent).toBe('3');
     expect(screen.getByText('missing_in_ledger')).toBeInTheDocument();
     // Monto del proveedor formateado (COP).
-    expect(screen.getByText('$ 15.000')).toBeInTheDocument();
+    expect(screen.getByText('$ 150,00')).toBeInTheDocument();
   });
 
   it('shows each side of a currency_mismatch in its own currency (#84)', () => {
