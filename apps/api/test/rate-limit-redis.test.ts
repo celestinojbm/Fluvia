@@ -22,6 +22,8 @@ import { buildApp } from '../src/app.js';
  */
 
 const REDIS_URL = process.env.REDIS_URL ?? 'redis://127.0.0.1:6379';
+// Sin reintentos: si no hay Redis, `connect()` falla enseguida y la parte real se salta.
+const CLIENTE = { url: REDIS_URL, socket: { reconnectStrategy: false } } as const;
 
 describe('RedisFixedWindowLimiter — fail-open (unit, sin Redis)', () => {
   it('a broken backend fails OPEN and reports the error (never blocks auth)', async () => {
@@ -36,6 +38,27 @@ describe('RedisFixedWindowLimiter — fail-open (unit, sin Redis)', () => {
     expect(await limiter.hit('k', { max: 1, windowMs: 1000 })).toBeNull();
     expect(errors).toHaveLength(2); // fail-open, pero JAMÁS en silencio
   });
+
+  it('un Redis que no responde no retiene la petición: pasa enseguida y lo registra', async () => {
+    const errors: unknown[] = [];
+    const mudo: RedisEvalClient = { eval: () => new Promise(() => undefined) };
+    const limiter = new RedisFixedWindowLimiter(mudo, {
+      onError: (e) => errors.push(e),
+      timeoutMs: 40,
+    });
+    const t0 = performance.now();
+    expect(await limiter.hit('k', { max: 1, windowMs: 1000 })).toBeNull();
+    expect(performance.now() - t0).toBeLessThan(1000);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('un Redis lento pero vivo dentro del plazo sigue limitando', async () => {
+    const lento: RedisEvalClient = {
+      eval: () => new Promise((ok) => setTimeout(() => ok(5000), 20)),
+    };
+    const limiter = new RedisFixedWindowLimiter(lento, { timeoutMs: 1000 });
+    expect(await limiter.hit('k', { max: 1, windowMs: 1000 })).toBe(5);
+  });
 });
 
 describe('RedisFixedWindowLimiter — ventana compartida (Redis real)', () => {
@@ -44,8 +67,8 @@ describe('RedisFixedWindowLimiter — ventana compartida (Redis real)', () => {
   let available = false;
 
   beforeAll(async () => {
-    clientA = createClient({ url: REDIS_URL });
-    clientB = createClient({ url: REDIS_URL });
+    clientA = createClient(CLIENTE);
+    clientB = createClient(CLIENTE);
     clientA.on('error', () => undefined);
     clientB.on('error', () => undefined);
     try {
@@ -98,7 +121,7 @@ describe('TM-03 end-to-end: DOS instancias del API comparten presupuesto de logi
   let available = false;
 
   beforeAll(async () => {
-    client = createClient({ url: REDIS_URL });
+    client = createClient(CLIENTE);
     client.on('error', () => undefined);
     try {
       await client.connect();

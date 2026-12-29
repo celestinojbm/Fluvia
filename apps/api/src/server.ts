@@ -22,7 +22,9 @@ const adminPool = createPool({ connectionString: config.db.admin, max: 2 });
 // no invariante financiera — una caida de Redis no tumba el login), dejando
 // el fallo visible en logs. `REDIS_URL` es exigida fuera de local/test por
 // la config anti-mezcla (V4 §43).
-const redis = createClient({ url: config.redisUrl });
+// Sin conexion, las ordenes se rechazan al momento en vez de encolarse: el
+// limiter deja pasar y el asistente responde «no disponible» sin hacer esperar.
+const redis = createClient({ url: config.redisUrl, disableOfflineQueue: true });
 const rateLimiter = new RedisFixedWindowLimiter(redis, {
   onError: (err) => app.log.error({ err }, 'rate limiter fail-open: redis unavailable'),
 });
