@@ -59,7 +59,9 @@ export default async function ReviewPage({
               {g.lines.map((l) => (
                 <li key={l.product_id} className="pm-line">
                   <span className="pm-line-img">
-                    {img(l.image_ref) ? <img src={img(l.image_ref)!} alt="" /> : null}
+                    {img(l.image_ref) ? (
+                      <img src={img(l.image_ref)!} alt="" decoding="async" />
+                    ) : null}
                   </span>
                   <div className="pm-line-body">
                     <p className="pm-line-name">{l.name}</p>

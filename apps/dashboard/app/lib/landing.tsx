@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { CardRail } from './card-rail';
 import { CATEGORIES } from './categories';
+import { fotoSrc } from './fotos';
 import { Icon } from './icons';
 import { PhotoCard } from './public-cards';
 import { PublicShell, SectionHead } from './public-shell';
@@ -36,7 +37,8 @@ export function Landing() {
         </div>
         <figure className="pb-hero-photo">
           <img
-            src="/presentacion/portada.jpg"
+            {...fotoSrc('presentacion/portada.jpg', '(min-width: 480px) 420px, 100vw')}
+            fetchPriority="high"
             alt="Mostrador de una cafetería con cafeteras y frascos"
             width={640}
             height={800}

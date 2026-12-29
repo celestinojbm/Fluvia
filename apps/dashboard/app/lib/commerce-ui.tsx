@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { fotoSrc } from './fotos';
 import { formatAmount } from './money-format';
 import type { CommerceInsights, Product } from './commerce-api';
 
@@ -19,13 +20,24 @@ export function ProductThumb({
   size,
 }: {
   product: Pick<Product, 'name' | 'image_ref' | 'category_name'>;
-  size?: 'md' | 'lg';
+  size?: 'md' | 'lg' | 'card';
 }) {
-  const cls = `fx-thumb${size ? ` fx-thumb-${size}` : ''}`;
+  const cls = `fx-thumb${size && size !== 'card' ? ` fx-thumb-${size}` : ''}`;
   if (product.image_ref && /^catalog\/[a-z0-9-]{1,48}\.jpg$/.test(product.image_ref)) {
     return (
       <span className={cls}>
-        <img src={`/${product.image_ref}`} alt="" loading="lazy" width={480} height={480} />
+        {/* En el mostrador la foto ocupa la tarjeta; en listas y líneas es una miniatura. */}
+        <img
+          {...fotoSrc(
+            product.image_ref,
+            size === 'card' ? '(min-width: 700px) 240px, 90vw' : '88px'
+          )}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          width={480}
+          height={480}
+        />
       </span>
     );
   }
@@ -78,10 +90,18 @@ export function Segmented({
   label: string;
   items: Array<{ href: string; label: ReactNode; current: boolean; title?: string }>;
 }) {
+  const nombre = label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   return (
     <nav aria-label={label} className="fx-seg">
       {items.map((i) => (
-        <a key={i.href} href={i.href} aria-current={i.current ? 'true' : undefined} title={i.title}>
+        <a
+          key={i.href}
+          href={i.href}
+          aria-current={i.current ? 'true' : undefined}
+          title={i.title}
+          // La píldora activa se desliza hasta la opción elegida (ver movimiento.css).
+          style={i.current ? { viewTransitionName: `fl-seg-${nombre}` } : undefined}
+        >
           {i.label}
         </a>
       ))}
@@ -123,7 +143,7 @@ export function DayBars({
           const ho = h(d.orders_amount);
           const hc = h(d.confirmed_amount);
           return (
-            <g key={d.day}>
+            <g key={d.day} style={{ '--i': i } as CSSProperties}>
               <rect
                 className="bar-o"
                 x={x - bw - 1}

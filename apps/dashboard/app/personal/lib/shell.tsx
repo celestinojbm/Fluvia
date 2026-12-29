@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useState, type MouseEvent, type ReactNode } from 'react';
 import { FluviaLogo } from '../../lib/brand';
 import { CSRF_HEADER, CSRF_HEADER_VALUE } from '../../lib/csrf-header';
 import { Icon, type IconName } from '../../lib/icons';
@@ -45,6 +45,16 @@ function active(path: string, n: (typeof NAV)[number]) {
   return own || (n.match ?? []).some((m) => path === m || path.startsWith(`${m}/`));
 }
 
+/** La foto del producto que se abre se marca para que el navegador la lleve hasta su ficha (movimiento.css). */
+function marcaFoto(e: MouseEvent<HTMLElement>) {
+  const enlace = (e.target as Element).closest('a');
+  if (!enlace || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  document
+    .querySelectorAll('[data-foto-viaja]')
+    .forEach((el) => el.removeAttribute('data-foto-viaja'));
+  enlace.querySelector('[data-foto]')?.setAttribute('data-foto-viaja', '');
+}
+
 export function PersonalShell({ name, children }: { name: string; children: ReactNode }) {
   const path = usePathname() ?? '';
   const [leaving, setLeaving] = useState(false);
@@ -59,7 +69,7 @@ export function PersonalShell({ name, children }: { name: string; children: Reac
   return (
     <HideAmountsProvider>
       <AssistantRoot base="/api/assistant/personal" surface="personal">
-        <div className="px-shell">
+        <div className="px-shell" onClickCapture={marcaFoto}>
           <a className="fx-skip" href="#px-main">
             Saltar al contenido
           </a>

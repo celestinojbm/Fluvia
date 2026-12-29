@@ -11,6 +11,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { Cifra } from './cifra';
 import { formatAmount } from './money-format';
 import {
   DISPLAY_COOKIE,
@@ -490,7 +491,7 @@ export function Calculator() {
         <p className="rt-calc-result">
           <span className="rt-k">Resultado</span>{' '}
           <output htmlFor={`${id}-a ${id}-f ${id}-to`}>
-            {result ?? (amount ? 'No disponible' : '—')}
+            <Cifra>{result ?? (amount ? 'No disponible' : '—')}</Cifra>
           </output>
         </p>
         {conv ? (
@@ -556,27 +557,25 @@ export function ConvertedAmount({
   const { rates, display } = useFx();
   const cls = `pm-money${className ? ` ${className}` : ''}`;
   // Misma moneda, o una sin tasa de referencia aquí (COP…): solo el original.
-  if (display === currency || !isDisplayCurrency(currency)) {
-    return <span className={cls}>{originalText(minor, currency)}</span>;
-  }
-  const conv = convertMinor(rates, minor, currency, display);
-  if (!conv) {
-    return (
-      <span className="rt-conv">
-        <span className={cls}>{originalText(minor, currency)}</span>
-        <span className="rt-conv-sub">Equivalente en {currencyLabel(display)}: no disponible</span>
-      </span>
-    );
-  }
+  const convierte = display !== currency && isDisplayCurrency(currency);
+  const conv = convierte ? convertMinor(rates, minor, currency, display) : null;
+  // Una sola estructura para los tres casos: al cambiar la moneda de
+  // visualización, el importe es el mismo elemento y su cifra puede rodar.
   return (
-    <span className="rt-conv" data-display={display}>
-      <span className="rt-conv-tag">Equivalente estimado</span>
-      <span className={cls}>{formatDisplay(conv.minor, display)}</span>
-      <span className="rt-conv-sub">
-        {originalLabel}: <span className="pm-money">{originalText(minor, currency)}</span>
-        {' · '}
-        <Cite conv={conv} />
+    <span className={convierte ? 'rt-conv' : undefined} data-display={conv ? display : undefined}>
+      {conv ? <span className="rt-conv-tag">Equivalente estimado</span> : null}
+      <span className={cls}>
+        <Cifra>{conv ? formatDisplay(conv.minor, display) : originalText(minor, currency)}</Cifra>
       </span>
+      {conv ? (
+        <span className="rt-conv-sub">
+          {originalLabel}: <span className="pm-money">{originalText(minor, currency)}</span>
+          {' · '}
+          <Cite conv={conv} />
+        </span>
+      ) : convierte ? (
+        <span className="rt-conv-sub">Equivalente en {currencyLabel(display)}: no disponible</span>
+      ) : null}
     </span>
   );
 }

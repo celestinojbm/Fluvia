@@ -6,6 +6,31 @@
    propios: usa estos tokens.
    ========================================================================== */
 
+/* Mientras llega Manrope se usa una fuente del sistema AJUSTADA a sus medidas:
+   al cambiarla, el texto no salta de línea ni mueve la pantalla. */
+@font-face {
+  font-family: 'Manrope Reserva';
+  src:
+    local('Arial'), local('ArialMT'), local('Liberation Sans'), local('Helvetica Neue'),
+    local('Helvetica');
+  font-weight: 100 599;
+  size-adjust: 101.4%;
+  ascent-override: 105.2%;
+  descent-override: 29.6%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Manrope Reserva';
+  src:
+    local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'),
+    local('Helvetica Neue Bold'), local('Helvetica-Bold');
+  font-weight: 600 900;
+  size-adjust: 100%;
+  ascent-override: 106.6%;
+  descent-override: 30%;
+  line-gap-override: 0%;
+}
+
 :root {
   /* Paleta de marca — valores exactos del encargo. */
   --fl-mint: #b2fce4; /* RGB 178 252 228: lienzo y marca */
@@ -39,8 +64,8 @@
   /* Tipografía: Manrope (OFL-1.1) alojada localmente vía @fontsource-variable.
      Aviso de copyright y licencia servidos en /licenses/manrope-OFL-1.1.txt. */
   --fl-font:
-    'Manrope Variable', Manrope, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
-    Arial, sans-serif;
+    'Manrope Variable', Manrope, 'Manrope Reserva', system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
   --fl-fs-display: clamp(2.25rem, 4.6vw, 3.5rem);
   --fl-fs-h1: clamp(1.75rem, 2.6vw, 2.25rem);
   --fl-fs-h2: 1.25rem;
@@ -56,6 +81,8 @@
   --fl-pill: 999px;
   --fl-focus: var(--fl-black);
   --fl-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --fl-frena: cubic-bezier(0.22, 1, 0.36, 1); /* llega y se detiene */
+  --fl-peso: cubic-bezier(0.3, 1.5, 0.5, 1); /* se pasa un poco y asienta */
 
   /* ---- Alias de los sistemas anteriores («Corriente», panel heredado,
      checkout). Las pantallas existentes leen estos nombres: aquí se apuntan a
@@ -244,6 +271,37 @@ output {
   font-size: var(--fl-fs-xs);
   font-weight: 800;
   letter-spacing: 0.02em;
+}
+
+/* --- importes que cambian en la propia pantalla (lib/cifra.tsx) ---------- */
+.fl-cifra {
+  position: relative;
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  font-kerning: none;
+  white-space: nowrap;
+}
+.fl-cifra-rueda {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  white-space: pre;
+  pointer-events: none;
+}
+.fl-cifra[data-rueda] > .fl-cifra-texto {
+  color: transparent;
+}
+.fl-cifra-col {
+  position: relative;
+  display: inline-block;
+}
+.fl-cifra-entra {
+  display: inline-block;
+}
+.fl-cifra-sale {
+  position: absolute;
+  right: 0;
+  top: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

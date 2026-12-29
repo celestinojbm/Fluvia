@@ -16,6 +16,7 @@ La fuente de verdad es `packages/commerce/src/presentation-images.ts`. La API re
   - JPEG progresivo con calidad 78
   - metadatos eliminados
   - `originalSha256` guarda la huella del archivo descargado
+- **Alta densidad:** `portada` y `restaurantes` tienen además una versión WebP de 768 px con el mismo encuadre, recortada del original sin ampliar. Las otras ya están a la resolución máxima que ofrece su origen. Regla completa: `docs/product/demo-images.md`.
 - **Sin recursos de terceros:** no se usan logos, fotos ni textos de Cashea ni de otras marcas. No hay URLs externas de imagen, porque la CSP es `img-src 'self'`.
 
 | Archivo                         | Título original                                   | Autor              | Origen                                                  |

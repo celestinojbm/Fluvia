@@ -24,6 +24,10 @@ export default defineConfig({
     locale: 'es-CO',
     timezoneId: 'America/Bogota',
     trace: 'retain-on-failure',
+    // Los cambios de pantalla animados (movimiento.css) se comprueban aparte: aquí se
+    // prueba el recorrido. Chromium 149 con las opciones de Playwright deja sin pintar
+    // la página nueva cuando hay transición entre documentos.
+    contextOptions: { reducedMotion: 'reduce' },
     launchOptions: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
       ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
       : {},

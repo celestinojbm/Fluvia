@@ -1,0 +1,353 @@
+/* ==========================================================================
+   Movimiento de Fluvia (solo panel, Personal y presentación).
+
+   Reglas:
+   - El movimiento explica un cambio: qué cifra cambió, dónde estoy, de dónde
+     sale lo que acaba de aparecer. No hay bucles ni adornos.
+   - Nada espera a una animación: los controles responden desde el primer
+     fotograma y el contenido existe aunque no se anime.
+   - Solo transform y opacidad. Con movimiento reducido no se mueve nada.
+   ========================================================================== */
+
+/* --- entre pantallas ------------------------------------------------------
+   Comercio y Personal navegan con cargas completas: el navegador enlaza la
+   pantalla que sale con la que entra. Donde no exista, la navegación es la de
+   siempre. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+.fx-side {
+  view-transition-name: fl-lado;
+}
+.fx-top,
+.px-rail,
+.px-top {
+  view-transition-name: fl-barra;
+}
+.pm-tabs {
+  view-transition-name: fl-pestanas;
+}
+/* La marca de «estás aquí» viaja de una sección a otra. */
+.fx-nav a[aria-current='page'],
+.px-rail a[aria-current='page'],
+.pm-tabs a[aria-current='page'] .pm-tab-ico {
+  view-transition-name: fl-activa;
+}
+.fx-main,
+.px-main {
+  view-transition-name: fl-contenido;
+}
+/* Cambiar de cuenta o de periodo: la cifra protagonista rueda a la nueva. */
+.pm-hero-amount,
+.fx-hero > .fx-hero-main .fx-hero-value {
+  view-transition-name: fl-cifra;
+}
+.pm-hero-top .pm-chip[aria-current='true'] {
+  view-transition-name: fl-cuenta;
+}
+/* La foto que se toca viaja a su ficha y vuelve (la marca PersonalShell). */
+[data-foto-ficha],
+[data-foto-viaja] {
+  view-transition-name: fl-foto;
+}
+
+::view-transition-group(*) {
+  animation-duration: 0.32s;
+  animation-timing-function: var(--fl-frena);
+}
+/* El estado final se conserva hasta que acaba el viaje más largo: sin `both`, la pantalla
+   anterior reaparecería al terminar su fundido (el navegador lo hereda del grupo). */
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: 0.18s;
+  animation-fill-mode: both;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-old(root) {
+  display: none;
+}
+/* El contenido se funde sin estirarse: lo que no cambia se queda quieto. */
+::view-transition-group(fl-contenido) {
+  animation: none;
+}
+::view-transition-old(fl-contenido),
+::view-transition-new(fl-contenido) {
+  height: auto;
+  width: auto;
+}
+::view-transition-image-pair(fl-cifra) {
+  overflow: clip;
+}
+::view-transition-old(fl-cifra):not(:only-child) {
+  animation: fl-sale 0.34s var(--fl-frena) both;
+}
+::view-transition-new(fl-cifra):not(:only-child) {
+  animation: fl-entra 0.34s var(--fl-frena) both;
+}
+::view-transition-old(fl-foto),
+::view-transition-new(fl-foto) {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+}
+::view-transition-group(fl-foto) {
+  z-index: 1;
+}
+@keyframes fl-sale {
+  to {
+    transform: translateY(-70%);
+    opacity: 0;
+  }
+}
+@keyframes fl-entra {
+  from {
+    transform: translateY(70%);
+    opacity: 0;
+  }
+}
+
+/* --- respuesta al toque ---------------------------------------------------
+   Hunde al pulsar y vuelve con peso al soltar. `scale` es independiente de
+   `transform`: no pisa la posición de nada. */
+:root
+  :is(
+    .fx-btn,
+    .fx-pcard,
+    .fx-chip,
+    .fx-qty button,
+    .fx-vchips button,
+    .fx-seg a,
+    .pb-btn,
+    .pb-icon-btn,
+    .pb-entry,
+    .pb-card,
+    .pb-more,
+    .pm-cta,
+    .pm-chip,
+    .pm-icon-btn,
+    .pm-variant,
+    .pm-stepper button,
+    .pm-keypad button,
+    .pm-module,
+    .pm-product,
+    .pm-shop-card,
+    .pm-quick a,
+    .pm-tab-ico,
+    .px-btn,
+    .rt-swap,
+    .rt-close
+  ) {
+  transition:
+    scale 0.45s var(--fl-peso),
+    background-color 0.15s var(--fl-ease),
+    color 0.15s var(--fl-ease),
+    border-color 0.15s var(--fl-ease),
+    box-shadow 0.15s var(--fl-ease);
+}
+:root
+  :is(
+    .fx-btn,
+    .fx-chip,
+    .fx-qty button,
+    .fx-vchips button,
+    .fx-seg a,
+    .pb-btn,
+    .pb-icon-btn,
+    .pb-more,
+    .pm-cta,
+    .pm-chip,
+    .pm-icon-btn,
+    .pm-variant,
+    .pm-stepper button,
+    .pm-keypad button,
+    .pm-quick a,
+    .px-btn,
+    .rt-swap,
+    .rt-close
+  ):active:not(:disabled) {
+  scale: 0.95;
+  transition-duration: 0.07s;
+}
+:root :is(.pb-entry, .pb-card, .pm-module, .pm-product, .pm-shop-card):active {
+  scale: 0.98;
+  transition-duration: 0.07s;
+}
+:root .fx-pcard:active:not([data-out='true']):not(:has(.fx-vchips button:active)) {
+  scale: 0.97;
+  transition-duration: 0.07s;
+}
+:root .pm-tabs a:active .pm-tab-ico {
+  scale: 0.9;
+  transition-duration: 0.07s;
+}
+
+/* --- mostrador ------------------------------------------------------------ */
+/* Cada unidad que se añade se nota en su tarjeta; la línea nueva cae al ticket. */
+.fx-product-qty {
+  animation: fl-suma 0.4s var(--fl-peso);
+}
+@keyframes fl-suma {
+  from {
+    transform: scale(0.6);
+  }
+}
+.fx-cart-line {
+  animation:
+    fx-in 0.25s var(--fl-ease),
+    fl-cae 0.36s var(--fl-frena);
+}
+.fx-cartbar {
+  animation: fl-sube 0.42s var(--fl-peso);
+}
+@keyframes fl-cae {
+  from {
+    transform: translateY(-10px);
+    opacity: 0;
+  }
+}
+@keyframes fl-sube {
+  from {
+    transform: translateY(110%);
+  }
+}
+
+/* --- gráfico del panel: las barras crecen desde su base, de izquierda a derecha */
+.fx-chart rect {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: fl-crece 0.5s var(--fl-frena) calc(var(--i, 0) * 12ms) backwards;
+}
+@keyframes fl-crece {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+/* --- diálogos y menús: aparecen desde donde se piden ---------------------- */
+.rt-dialog,
+.vn-dialog {
+  opacity: 0;
+  translate: 0 14px;
+  transition:
+    opacity 0.18s var(--fl-ease),
+    translate 0.36s var(--fl-frena),
+    overlay 0.18s allow-discrete,
+    display 0.18s allow-discrete;
+}
+.rt-dialog[open],
+.vn-dialog[open] {
+  opacity: 1;
+  translate: 0 0;
+}
+.rt-dialog::backdrop,
+.vn-dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity 0.18s var(--fl-ease),
+    overlay 0.18s allow-discrete,
+    display 0.18s allow-discrete;
+}
+.rt-dialog[open]::backdrop,
+.vn-dialog[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  .rt-dialog[open],
+  .vn-dialog[open] {
+    opacity: 0;
+    translate: 0 14px;
+  }
+  .rt-dialog[open]::backdrop,
+  .vn-dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+.pb-menu[open] > nav {
+  transform-origin: 100% 0;
+  animation: fl-despliega 0.26s var(--fl-frena);
+}
+.pb-menu[open] > nav li {
+  animation: fl-cae 0.3s var(--fl-frena) backwards;
+}
+.pb-menu[open] > nav li:nth-child(n + 2) {
+  animation-delay: 25ms;
+}
+.pb-menu[open] > nav li:nth-child(n + 4) {
+  animation-delay: 50ms;
+}
+.pb-menu[open] > nav li:nth-child(n + 6) {
+  animation-delay: 75ms;
+}
+@keyframes fl-despliega {
+  from {
+    transform: scale(0.94, 0.86);
+    opacity: 0;
+  }
+}
+
+/* --- portada: el titular está desde el primer fotograma; solo se asienta --- */
+.pb-hero h1 {
+  animation: fl-asienta 0.7s var(--fl-peso);
+}
+.pb-hero-photo img {
+  animation: fl-enfoca 0.9s var(--fl-frena);
+}
+.pb-hero-photo figcaption {
+  animation: fl-cuelga 0.7s var(--fl-peso) 0.18s backwards;
+  transform-origin: 0 100%;
+}
+.pb-entry {
+  animation: fl-asienta 0.6s var(--fl-peso) 0.06s backwards;
+}
+.pb-entry + .pb-entry {
+  animation-delay: 0.13s;
+}
+@keyframes fl-asienta {
+  from {
+    transform: translateY(16px);
+  }
+}
+@keyframes fl-enfoca {
+  from {
+    transform: scale(1.07);
+  }
+}
+@keyframes fl-cuelga {
+  from {
+    transform: rotate(-9deg) translateY(12px);
+  }
+}
+/* El enlace señala hacia dónde lleva. */
+.pb-entry svg,
+.pb-more svg {
+  transition: translate 0.4s var(--fl-peso);
+}
+@media (hover: hover) {
+  .pb-entry:hover svg,
+  .pb-more:hover svg {
+    translate: 5px 0;
+  }
+}
+
+/* Mientras carga, el esqueleto ocupa la pantalla: el pie no aparece arriba para saltar luego. */
+main[aria-busy='true'] {
+  min-height: 100dvh;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  *::backdrop {
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
+  }
+  :root :is(.fx-btn, .pb-btn, .pm-cta, .fx-pcard, .pb-card, .pm-tab-ico, button, a):active {
+    scale: none !important;
+  }
+}

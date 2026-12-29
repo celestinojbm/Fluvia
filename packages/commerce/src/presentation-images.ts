@@ -28,6 +28,7 @@ export const PRESENTATION_IMAGES: readonly DemoImage[] = [
   },
   {
     ref: 'presentacion/restaurantes.jpg',
+    large: { ref: 'presentacion/restaurantes-768.webp', width: 768 },
     label: 'Plato de fideos con huevo',
     title: 'Rekados Filipino Food 28Aug06 - 2',
     creator: 'roland',
@@ -112,6 +113,7 @@ export const PRESENTATION_IMAGES: readonly DemoImage[] = [
   },
   {
     ref: 'presentacion/portada.jpg',
+    large: { ref: 'presentacion/portada-768.webp', width: 768 },
     label: 'Mostrador de una cafetería',
     title: 'Cafetería',
     creator: 'Daquella manera',

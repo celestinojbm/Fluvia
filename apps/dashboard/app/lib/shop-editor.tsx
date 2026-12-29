@@ -154,119 +154,121 @@ export function ShopSettingsEditor({
           {enabled ? 'Tienda activa · visible en Personal' : 'Tienda inactiva · no visible'}
         </span>
       </header>
-      {!published ? (
-        <p className="fx-hint">
-          El perfil del comercio no está publicado. Publícalo en{' '}
-          <a href={`/o/${orgId}/directorio`}>Directorio</a> antes de activar la tienda.
-        </p>
-      ) : (
-        <p className="fx-hint">
-          Dirección pública: <code>/personal/tiendas/{admin.directory!.slug}</code>
-        </p>
-      )}
-      <div className="action-form">
-        <fieldset disabled={!canEdit || busy}>
-          <legend>Formas de entrega</legend>
-          <label className="scope-option">
-            <input
-              type="checkbox"
-              checked={form.pickup}
-              onChange={(e) => setForm({ ...form, pickup: e.target.checked })}
-            />
-            Retiro en tienda
-          </label>
-          <label className="scope-option">
-            <input
-              type="checkbox"
-              checked={form.delivery}
-              onChange={(e) => setForm({ ...form, delivery: e.target.checked })}
-            />
-            Envío o entrega a domicilio
-          </label>
-          <label htmlFor={id('terms')}>Condiciones de entrega</label>
-          <textarea
-            id={id('terms')}
-            rows={2}
-            maxLength={400}
-            value={form.delivery_terms}
-            onChange={(e) => setForm({ ...form, delivery_terms: e.target.value })}
-          />
-          <label htmlFor={id('returns')}>Cambios y devoluciones</label>
-          <textarea
-            id={id('returns')}
-            rows={2}
-            maxLength={600}
-            value={form.returns_policy}
-            onChange={(e) => setForm({ ...form, returns_policy: e.target.value })}
-          />
-          <label htmlFor={id('email')}>Correo de contacto</label>
-          <input
-            id={id('email')}
-            type="email"
-            autoComplete="off"
-            value={form.contact_email}
-            onChange={(e) => setForm({ ...form, contact_email: e.target.value })}
-          />
-          <label htmlFor={id('phone')}>Teléfono de contacto</label>
-          <input
-            id={id('phone')}
-            type="tel"
-            autoComplete="off"
-            value={form.contact_phone}
-            onChange={(e) => setForm({ ...form, contact_phone: e.target.value })}
-          />
-          <label htmlFor={id('banner')}>Foto de portada</label>
-          <select
-            id={id('banner')}
-            value={form.banner_ref}
-            onChange={(e) => setForm({ ...form, banner_ref: e.target.value })}
-          >
-            <option value="">Sin foto (se usa la del perfil)</option>
-            {form.banner_ref && !banners.some((b) => b.ref === form.banner_ref) ? (
-              <option value={form.banner_ref}>Foto actual</option>
-            ) : null}
-            {banners.map((b) => (
-              <option key={b.ref} value={b.ref}>
-                {b.label}
-              </option>
-            ))}
-          </select>
-        </fieldset>
-      </div>
-      <div className="fx-actions">
-        <button type="button" className="fx-btn" onClick={() => save(enabled)} disabled={busy}>
-          Guardar
-        </button>
-        {enabled ? (
-          <button
-            type="button"
-            className="fx-btn fx-btn-ghost"
-            onClick={() => save(false)}
-            disabled={busy}
-          >
-            Desactivar tienda
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="fx-btn fx-btn-primary"
-            onClick={() => save(true)}
-            disabled={busy || !published}
-          >
-            Activar tienda
-          </button>
-        )}
-      </div>
-      <div ref={msgRef} tabIndex={-1} aria-live="polite">
-        {msg ? (
-          <p
-            className="fx-callout"
-            data-tone={msg.tone}
-            role={msg.tone === 'bad' ? 'alert' : undefined}
-          >
-            {msg.text}
+      <div className="fx-panel-body">
+        {!published ? (
+          <p className="fx-hint">
+            El perfil del comercio no está publicado. Publícalo en{' '}
+            <a href={`/o/${orgId}/directorio`}>Directorio</a> antes de activar la tienda.
           </p>
-        ) : null}
+        ) : (
+          <p className="fx-hint">
+            Dirección pública: <code>/personal/tiendas/{admin.directory!.slug}</code>
+          </p>
+        )}
+        <div className="action-form">
+          <fieldset disabled={!canEdit || busy}>
+            <legend>Formas de entrega</legend>
+            <label className="scope-option">
+              <input
+                type="checkbox"
+                checked={form.pickup}
+                onChange={(e) => setForm({ ...form, pickup: e.target.checked })}
+              />
+              Retiro en tienda
+            </label>
+            <label className="scope-option">
+              <input
+                type="checkbox"
+                checked={form.delivery}
+                onChange={(e) => setForm({ ...form, delivery: e.target.checked })}
+              />
+              Envío o entrega a domicilio
+            </label>
+            <label htmlFor={id('terms')}>Condiciones de entrega</label>
+            <textarea
+              id={id('terms')}
+              rows={2}
+              maxLength={400}
+              value={form.delivery_terms}
+              onChange={(e) => setForm({ ...form, delivery_terms: e.target.value })}
+            />
+            <label htmlFor={id('returns')}>Cambios y devoluciones</label>
+            <textarea
+              id={id('returns')}
+              rows={2}
+              maxLength={600}
+              value={form.returns_policy}
+              onChange={(e) => setForm({ ...form, returns_policy: e.target.value })}
+            />
+            <label htmlFor={id('email')}>Correo de contacto</label>
+            <input
+              id={id('email')}
+              type="email"
+              autoComplete="off"
+              value={form.contact_email}
+              onChange={(e) => setForm({ ...form, contact_email: e.target.value })}
+            />
+            <label htmlFor={id('phone')}>Teléfono de contacto</label>
+            <input
+              id={id('phone')}
+              type="tel"
+              autoComplete="off"
+              value={form.contact_phone}
+              onChange={(e) => setForm({ ...form, contact_phone: e.target.value })}
+            />
+            <label htmlFor={id('banner')}>Foto de portada</label>
+            <select
+              id={id('banner')}
+              value={form.banner_ref}
+              onChange={(e) => setForm({ ...form, banner_ref: e.target.value })}
+            >
+              <option value="">Sin foto (se usa la del perfil)</option>
+              {form.banner_ref && !banners.some((b) => b.ref === form.banner_ref) ? (
+                <option value={form.banner_ref}>Foto actual</option>
+              ) : null}
+              {banners.map((b) => (
+                <option key={b.ref} value={b.ref}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          </fieldset>
+        </div>
+        <div className="fx-actions">
+          <button type="button" className="fx-btn" onClick={() => save(enabled)} disabled={busy}>
+            Guardar
+          </button>
+          {enabled ? (
+            <button
+              type="button"
+              className="fx-btn fx-btn-ghost"
+              onClick={() => save(false)}
+              disabled={busy}
+            >
+              Desactivar tienda
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="fx-btn fx-btn-primary"
+              onClick={() => save(true)}
+              disabled={busy || !published}
+            >
+              Activar tienda
+            </button>
+          )}
+        </div>
+        <div ref={msgRef} tabIndex={-1} aria-live="polite">
+          {msg ? (
+            <p
+              className="fx-callout"
+              data-tone={msg.tone}
+              role={msg.tone === 'bad' ? 'alert' : undefined}
+            >
+              {msg.text}
+            </p>
+          ) : null}
+        </div>
       </div>
     </section>
   );

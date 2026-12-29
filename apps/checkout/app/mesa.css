@@ -161,3 +161,37 @@
   text-decoration: none;
   grid-column: 1 / -1;
 }
+
+/* --- movimiento: la hoja sube desde donde se toca, el total rueda (lib/cifra)
+   y los botones se hunden al pulsar. Solo transform; nada espera. --------- */
+.mesa-sheet {
+  animation: mesa-sube 0.34s var(--fl-frena);
+}
+.mesa-sheet::backdrop {
+  animation: mesa-vela 0.2s var(--fl-ease);
+}
+.mesa-bar {
+  animation: mesa-sube 0.42s var(--fl-peso);
+}
+@keyframes mesa-sube {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes mesa-vela {
+  from {
+    opacity: 0;
+  }
+}
+:is(.pay, .mesa-add) {
+  transition: scale 0.45s var(--fl-peso);
+}
+:is(.pay, .mesa-add):active:not(:disabled) {
+  scale: 0.96;
+  transition-duration: 0.07s;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.pay, .mesa-add):active {
+    scale: none !important;
+  }
+}

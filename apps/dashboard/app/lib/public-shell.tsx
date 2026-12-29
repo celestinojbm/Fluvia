@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { FluviaLogo } from './brand';
 import { Icon } from './icons';
+import { Llegada } from './llegada';
 import '../publico.css';
 
 /**
@@ -73,6 +74,7 @@ export function PublicShell({ children, current }: { children: ReactNode; curren
       <main id="pb-main" className="pb-main" tabIndex={-1}>
         {children}
       </main>
+      <Llegada />
       <footer className="pb-foot">
         <div className="pb-foot-brand">
           <FluviaLogo height={20} tone="white" />

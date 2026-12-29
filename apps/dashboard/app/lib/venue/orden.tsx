@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { Cifra } from '../cifra';
 import { errorMessage, type CallResult } from '../client-call';
 import { parseMajorAmount } from '../pos-money';
 import { money } from '../ui';
@@ -309,7 +310,9 @@ export function OrderWorkspace({
           ) : null}
           <p className="vn-total">
             <span>Total confirmado</span>
-            <span>{money(order.total, order.currency)}</span>
+            <span>
+              <Cifra>{money(order.total, order.currency)}</Cifra>
+            </span>
           </p>
           {cart.length ? (
             <p className="vn-help">
@@ -554,7 +557,9 @@ function ModifierDialog({
         </div>
         <p className="vn-total">
           <span>Subtotal</span>
-          <span>{money(unit * qty, item.currency)}</span>
+          <span>
+            <Cifra>{money(unit * qty, item.currency)}</Cifra>
+          </span>
         </p>
         <div className="vn-alt">
           <button type="submit" className="vn-cta vn-cta-sm" disabled={!valid}>
