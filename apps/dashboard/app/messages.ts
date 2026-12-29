@@ -486,7 +486,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     resolutionLabel: 'Nota de resolución',
     proposeTitle: 'Proponer ajuste',
     amountLabel: 'Monto',
-    amountHint: 'En unidades menores (centavos: 100000 = $ 1.000,00 COP).',
+    amountHint:
+      'En unidades menores: centavos en COP (100000 = $ 1.000,00); CLP y JPY no tienen decimales.',
     currencyLabel: 'Moneda',
     directionLabel: 'Dirección',
     reasonLabel: 'Motivo',
@@ -861,7 +862,8 @@ export const MESSAGES: Record<Locale, Messages> = {
     resolutionLabel: 'Resolution note',
     proposeTitle: 'Propose adjustment',
     amountLabel: 'Amount',
-    amountHint: 'In minor units (cents: 100000 = COP 1,000.00).',
+    amountHint:
+      'In minor units: cents for COP (100000 = COP 1,000.00); CLP and JPY have no decimals.',
     currencyLabel: 'Currency',
     directionLabel: 'Direction',
     reasonLabel: 'Reason',
@@ -1151,6 +1153,7 @@ export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = {
   MXN: 2,
   BRL: 2,
   COP: 2,
+  VES: 2,
   ARS: 2,
   PEN: 2,
   CLP: 0,

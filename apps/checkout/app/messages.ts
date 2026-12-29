@@ -82,6 +82,7 @@ export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = {
   MXN: 2,
   BRL: 2,
   COP: 2,
+  VES: 2,
   ARS: 2,
   PEN: 2,
   CLP: 0,
