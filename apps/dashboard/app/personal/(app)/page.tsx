@@ -1,3 +1,4 @@
+import { EnPantalla } from '../../lib/en-pantalla';
 import { currencyLabel } from '../../lib/fx';
 import { Icon } from '../../lib/icons';
 import { shortDate, CARD_STATUS } from '../lib/format';
@@ -97,7 +98,7 @@ export default async function PersonalHome({
                     Cuenta
                   </span>
                   {balances.map((x) => (
-                    <a
+                    <EnPantalla
                       key={x.currency}
                       className="pm-chip"
                       style={{ minHeight: 36 }}
@@ -105,7 +106,7 @@ export default async function PersonalHome({
                       aria-current={x.currency === b.currency ? 'true' : undefined}
                     >
                       {currencyLabel(x.currency)}
-                    </a>
+                    </EnPantalla>
                   ))}
                 </nav>
               ) : (
@@ -114,7 +115,7 @@ export default async function PersonalHome({
             </div>
             {/* La cifra protagonista es el saldo REAL de la cuenta; la moneda de
                 visualización solo añade una equivalencia marcada debajo. */}
-            <Money minor={b.available} currency={b.currency} className="pm-hero-amount" />
+            <Money rueda minor={b.available} currency={b.currency} className="pm-hero-amount" />
             <p className="pm-hero-eq">
               <Equivalence minor={b.available} currency={b.currency} />
             </p>
@@ -122,7 +123,7 @@ export default async function PersonalHome({
               <div className="pm-hero-cell">
                 <dt>Garantía bloqueada</dt>
                 <dd>
-                  <Money minor={b.collateral} currency={b.currency} />
+                  <Money rueda minor={b.collateral} currency={b.currency} />
                   <Equivalence minor={b.collateral} currency={b.currency} compact />
                 </dd>
               </div>
@@ -131,7 +132,7 @@ export default async function PersonalHome({
                 <dd>
                   {c ? (
                     <>
-                      <Money minor={c.available} currency={b.currency} />
+                      <Money rueda minor={c.available} currency={b.currency} />
                       <Equivalence minor={c.available} currency={b.currency} compact />
                     </>
                   ) : (

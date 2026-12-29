@@ -1,3 +1,4 @@
+import { EnPantalla } from '../../../lib/en-pantalla';
 import { Icon, type IconName } from '../../../lib/icons';
 import { readPersonal } from '../../lib/server';
 import { ErrorPanel } from '../../lib/panels';
@@ -198,14 +199,14 @@ export default async function ActividadPage({
       <ScreenHead title="Actividad" id="pm-activity-title" />
       <nav className="pm-chips" aria-label="Filtrar actividad">
         {FILTERS.map(([f, label]) => (
-          <a
+          <EnPantalla
             key={f}
             className="pm-chip"
             href={f === 'todo' ? '/personal/actividad' : `/personal/actividad?filtro=${f}`}
             aria-current={filter === f ? 'true' : undefined}
           >
             {label}
-          </a>
+          </EnPantalla>
         ))}
       </nav>
       {shown.length === 0 ? (

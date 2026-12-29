@@ -14,6 +14,8 @@
  */
 export interface DemoImage {
   ref: string;
+  /** Mismo encuadre a la resolución nativa del original, para pantallas de alta densidad. Nunca ampliada. */
+  large?: { ref: string; width: number };
   label: string;
   title: string;
   creator: string;
@@ -28,6 +30,7 @@ export interface DemoImage {
 export const DEMO_PRODUCT_IMAGES: readonly DemoImage[] = [
   {
     ref: 'catalog/agua.jpg',
+    large: { ref: 'catalog/agua-768.webp', width: 768 },
     label: 'Agua embotellada',
     title: 'Plastic PET Water Bottles: Empty, Full, Cold',
     creator: 'qubodup',
@@ -40,6 +43,7 @@ export const DEMO_PRODUCT_IMAGES: readonly DemoImage[] = [
   },
   {
     ref: 'catalog/boligrafos.jpg',
+    large: { ref: 'catalog/boligrafos-720.webp', width: 720 },
     label: 'Bolígrafos sobre papel',
     title: 'Office Work',
     creator: 'Jeffrey Betts',
@@ -52,6 +56,7 @@ export const DEMO_PRODUCT_IMAGES: readonly DemoImage[] = [
   },
   {
     ref: 'catalog/cafe-grano.jpg',
+    large: { ref: 'catalog/cafe-grano-768.webp', width: 768 },
     label: 'Café en grano',
     title: 'Coffee Beans',
     creator: 'megforce1',
@@ -64,6 +69,7 @@ export const DEMO_PRODUCT_IMAGES: readonly DemoImage[] = [
   },
   {
     ref: 'catalog/cuaderno.jpg',
+    large: { ref: 'catalog/cuaderno-641.webp', width: 641 },
     label: 'Cuaderno abierto',
     title: 'Notebook Paper',
     creator: 'Dana Marin',
@@ -76,6 +82,7 @@ export const DEMO_PRODUCT_IMAGES: readonly DemoImage[] = [
   },
   {
     ref: 'catalog/huevos.jpg',
+    large: { ref: 'catalog/huevos-768.webp', width: 768 },
     label: 'Huevos en cartón',
     title: 'Fresh Eggs',
     creator: 'cogdogblog',
@@ -88,6 +95,7 @@ export const DEMO_PRODUCT_IMAGES: readonly DemoImage[] = [
   },
   {
     ref: 'catalog/jugo-naranja.jpg',
+    large: { ref: 'catalog/jugo-naranja-683.webp', width: 683 },
     label: 'Jugo de naranja',
     title: 'drink-breakfast-orange-juice',
     creator: 'pixellaphoto',
@@ -100,6 +108,7 @@ export const DEMO_PRODUCT_IMAGES: readonly DemoImage[] = [
   },
   {
     ref: 'catalog/pan.jpg',
+    large: { ref: 'catalog/pan-683.webp', width: 683 },
     label: 'Pan artesanal',
     title: 'Bread made in the country',
     creator: 'Isaszas',
@@ -112,6 +121,7 @@ export const DEMO_PRODUCT_IMAGES: readonly DemoImage[] = [
   },
   {
     ref: 'catalog/platanos.jpg',
+    large: { ref: 'catalog/platanos-768.webp', width: 768 },
     label: 'Plátanos',
     title: 'Plantain bananas: Mechanical bruising injury to peels',
     creator: 'Plant pests and diseases',
@@ -124,6 +134,7 @@ export const DEMO_PRODUCT_IMAGES: readonly DemoImage[] = [
   },
   {
     ref: 'catalog/queso.jpg',
+    large: { ref: 'catalog/queso-684.webp', width: 684 },
     label: 'Tabla de quesos',
     title: 'Cheese, Wine and Bread.',
     creator: 'Mustang Joe',
@@ -136,6 +147,7 @@ export const DEMO_PRODUCT_IMAGES: readonly DemoImage[] = [
   },
   {
     ref: 'catalog/refresco.jpg',
+    large: { ref: 'catalog/refresco-683.webp', width: 683 },
     label: 'Refresco',
     title: 'Raspberry lemonade on a wooden table. Iced summer drink.',
     creator: 'Artem Beliaikin',

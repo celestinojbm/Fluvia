@@ -18,9 +18,15 @@ describe('imágenes de demostración: conjunto cerrado, con origen y licencia', 
   });
 
   it('no hay imágenes servidas sin registro de origen y licencia', () => {
-    for (const app of ['dashboard', 'checkout']) {
+    const base = DEMO_PRODUCT_IMAGES.map((i) => i.ref);
+    // Las versiones grandes solo las enseña el panel; el checkout no muestra fotos.
+    const grandes = DEMO_PRODUCT_IMAGES.flatMap((i) => (i.large ? [i.large.ref] : []));
+    for (const [app, refs] of [
+      ['dashboard', [...base, ...grandes]],
+      ['checkout', base],
+    ] as const) {
       const files = readdirSync(resolve(pub(app), 'catalog')).map((f) => `catalog/${f}`);
-      expect(files.sort()).toEqual(DEMO_PRODUCT_IMAGES.map((i) => i.ref).sort());
+      expect(files.sort()).toEqual([...refs].sort());
     }
   });
 

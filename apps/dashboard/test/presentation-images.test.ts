@@ -16,7 +16,9 @@ describe('fotos de la presentación', () => {
   it('cada referencia tiene su archivo y no hay archivos sin registrar', () => {
     const files = readdirSync(DIR).sort();
     expect(files).toEqual(
-      PRESENTATION_IMAGES.map((i) => i.ref.replace('presentacion/', '')).sort()
+      PRESENTATION_IMAGES.flatMap((i) => [i.ref, ...(i.large ? [i.large.ref] : [])])
+        .map((ref) => ref.replace('presentacion/', ''))
+        .sort()
     );
     for (const i of PRESENTATION_IMAGES)
       expect(existsSync(resolve(DIR, i.ref.split('/')[1]!))).toBe(true);

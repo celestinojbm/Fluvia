@@ -51,8 +51,12 @@
   gap: inherit;
   flex: 1 1 auto;
   min-width: 0;
+  /* Lo que no cabe pasa entero a una segunda línea que no se ve: nunca se corta
+     una tasa a media palabra. El botón lleva a todas. */
+  flex-wrap: wrap;
+  height: 1.55em;
+  line-height: 1.55;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .rt-strip-item {
   flex: 0 0 auto;
@@ -100,8 +104,8 @@
   background: var(--fl-warn-soft);
   color: var(--fl-warn);
 }
-/* En móvil estrecho la franja se recorta con elipsis (el nombre accesible
-   lleva todas las tasas) y nunca empuja la página en horizontal. */
+/* En móvil estrecho la franja enseña las tasas que caben enteras (el nombre
+   accesible las lleva todas) y nunca empuja la página en horizontal. */
 @media (max-width: 479px) {
   .rt-strip {
     font-size: var(--fl-fs-xs);

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { categoryLabel, CHANNEL_LABEL } from './categories';
+import { fotoSrc } from './fotos';
 import type { DirectoryEntry } from './public-api';
 
 /** Tarjeta vertical 4:5 con la foto dominante y el texto sobre una franja. */
@@ -20,7 +21,14 @@ export function PhotoCard({
 }) {
   return (
     <Link className="pb-card" href={href}>
-      <img src={photo} alt={alt} loading="lazy" decoding="async" width={640} height={800} />
+      <img
+        {...fotoSrc(photo, '300px')}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        width={640}
+        height={800}
+      />
       <span className="pb-card-body">
         {chip ? <span className="fl-chip-lime">{chip}</span> : null}
         <span className="pb-card-title">{title}</span>
@@ -37,7 +45,7 @@ export function MerchantCard({ entry }: { entry: DirectoryEntry }) {
     <Link className="pb-card pb-card-merchant" href={`/donde-comprar/${entry.slug}`}>
       {entry.photo_ref ? (
         <img
-          src={`/${entry.photo_ref}`}
+          {...fotoSrc(entry.photo_ref, '(min-width: 768px) 320px, 100vw')}
           alt=""
           loading="lazy"
           decoding="async"

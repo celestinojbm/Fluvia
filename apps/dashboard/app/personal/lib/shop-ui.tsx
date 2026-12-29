@@ -1,19 +1,29 @@
+import { Cifra } from '../../lib/cifra';
+import { fotoSrc } from '../../lib/fotos';
 import { Icon } from '../../lib/icons';
 import { money } from './format';
 import { CATEGORY_LABEL, type ShopProduct, type ShopSummary } from './shop-types';
 
-/** Importe con moneda inequívoca, ocultable («Ocultar importes»). */
+/**
+ * Importe con moneda inequívoca, ocultable («Ocultar importes»). `rueda`: cambia
+ * en la propia pantalla (p. ej. al elegir otra cuenta).
+ */
 export function Money({
   minor,
   currency,
   className,
+  rueda,
 }: {
   minor: string | number | bigint;
   currency: string;
   className?: string;
+  rueda?: boolean;
 }) {
+  const texto = money(minor, currency);
   return (
-    <span className={`pm-money${className ? ` ${className}` : ''}`}>{money(minor, currency)}</span>
+    <span className={`pm-money${className ? ` ${className}` : ''}`}>
+      {rueda ? <Cifra>{texto}</Cifra> : texto}
+    </span>
   );
 }
 
@@ -27,7 +37,14 @@ export function ShopCard({ shop }: { shop: ShopSummary }) {
   return (
     <a className="pm-shop-card" href={`/personal/tiendas/${shop.slug}`}>
       <div className="pm-shop-media">
-        {photo ? <img src={photo} alt="" loading="lazy" /> : null}
+        {photo ? (
+          <img
+            {...fotoSrc(photo, '(min-width: 900px) 400px, 100vw')}
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
+        ) : null}
         <span className="pm-shop-mark" aria-hidden="true">
           {initial(shop.name)}
         </span>
@@ -67,7 +84,12 @@ export function ProductCard({ product, showShop }: { product: ShopProduct; showS
     >
       <div className="pm-product-media">
         {photo ? (
-          <img src={photo} alt="" loading="lazy" />
+          <img
+            {...fotoSrc(photo, '(min-width: 900px) 260px, 50vw')}
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
         ) : (
           <span className="pm-product-ph" aria-hidden="true">
             <Icon name="bag" size={28} />

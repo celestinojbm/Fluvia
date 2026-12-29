@@ -1,3 +1,4 @@
+import { EnPantalla } from '../../../lib/en-pantalla';
 import { Icon } from '../../../lib/icons';
 import { readPersonal } from '../../lib/server';
 import { ErrorPanel } from '../../lib/panels';
@@ -66,6 +67,8 @@ export default async function TiendasPage({
           Buscar tiendas y productos
         </label>
         <input
+          // Al cambiar de filtro sin recargar, el campo vuelve a decir lo que se busca.
+          key={q ?? ''}
           id="pm-q"
           name="q"
           type="search"
@@ -78,29 +81,29 @@ export default async function TiendasPage({
       </form>
 
       <nav className="pm-chips" aria-label="Filtrar" style={{ marginTop: 12 }}>
-        <a
+        <EnPantalla
           className="pm-chip"
           href="/personal/tiendas"
           aria-current={!cat && !fav ? 'true' : undefined}
         >
           Todas
-        </a>
-        <a
+        </EnPantalla>
+        <EnPantalla
           className="pm-chip"
           href="/personal/tiendas?favoritas=1"
           aria-current={fav ? 'true' : undefined}
         >
           <Icon name="heart" size={16} /> Favoritas
-        </a>
+        </EnPantalla>
         {CATS.map((c) => (
-          <a
+          <EnPantalla
             key={c}
             className="pm-chip"
             href={`/personal/tiendas?categoria=${c}`}
             aria-current={cat === c ? 'true' : undefined}
           >
             {CATEGORY_LABEL[c]}
-          </a>
+          </EnPantalla>
         ))}
       </nav>
 

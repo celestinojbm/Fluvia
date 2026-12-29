@@ -119,6 +119,18 @@ Las tres superficies comparten marca y componentes. La composición cambia segú
 | Vacíos                 | Símbolo invertido + qué hacer                                                                    |
 | Foco                   | Anillo negro de 3 px con separación (menta sobre negro)                                          |
 
+### Movimiento
+
+Vive en `apps/dashboard/app/movimiento.css` y no cambia colores, textos ni composición. Reglas:
+
+- **Un cambio, una respuesta:** lo que depende de un mismo gesto se mueve a la vez. Los importes que cambian ruedan por columnas (`lib/cifra.tsx`) y el texto accesible es siempre el importe nuevo completo, desde el primer instante. Si cambia la moneda o el signo pasa el importe entero: mezclar columnas mostraría una cifra que no existe.
+- **En la propia pantalla:** cuenta, periodo, moneda y filtros no recargan (`lib/en-pantalla.tsx`). Lo anterior sigue a la vista hasta que llega lo nuevo.
+- **Entre pantallas:** transición entre documentos en CSS (`@view-transition`), sin JavaScript. Solo viaja la marca de la sección activa: lo que viaja no se puede pulsar mientras dura y el resto de la pantalla debe responder desde el primer fotograma. Donde el navegador no la admite, el cambio es inmediato.
+- **Al volver:** la lista queda donde se dejó (`lib/regreso.tsx`).
+- **Nada espera:** solo `transform` y `opacity`, y ningún control queda bloqueado mientras algo se mueve.
+- **Movimiento reducido:** con `prefers-reduced-motion` no hay viajes, rodadas ni retrasos.
+- **Fuente de reserva:** `Manrope Reserva` ajusta las medidas de la fuente del sistema para que el texto no salte al llegar Manrope.
+
 ## 6. Dependencias incorporadas
 
 | Paquete                        | Versión       | Licencia | Motivo                                                                                          | Alternativa descartada |

@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { fotoSrc } from '../../../../../lib/fotos';
 import { Icon } from '../../../../../lib/icons';
 import { readPersonal } from '../../../../lib/server';
 import { ErrorPanel } from '../../../../lib/panels';
@@ -35,7 +36,12 @@ export default async function ProductPage({
       <div className="pm-pdp" style={{ marginTop: 8 }}>
         <div className="pm-pdp-media">
           {photo ? (
-            <img src={photo} alt={product.name} />
+            <img
+              {...fotoSrc(photo, '(min-width: 900px) 540px, 100vw')}
+              alt={product.name}
+              fetchPriority="high"
+              data-foto-ficha=""
+            />
           ) : (
             <span className="pm-product-ph" aria-hidden="true">
               <Icon name="bag" size={40} />

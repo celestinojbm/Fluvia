@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatAmount } from '../messages';
 import type { Merchant } from './api';
+import { Cifra } from './cifra';
 import { clientCall, errorMessage } from './client-call';
 import type { Category, Customer, OrderDetail, Product } from './commerce-api';
 import { ProductThumb, StockBadge, stockLevel } from './commerce-ui';
@@ -470,7 +471,10 @@ export function SellWorkspace({
         {cart.length > 0 && !reviewing ? (
           <div className="fx-cartbar">
             <span>
-              {units} art. · <strong>{fmt(total, currency)}</strong>
+              {units} art. ·{' '}
+              <strong>
+                <Cifra>{fmt(total, currency)}</Cifra>
+              </strong>
             </span>
             <a className="fx-btn fx-btn-sm" href="#cart-title">
               Ver carrito
@@ -566,7 +570,7 @@ export function SellWorkspace({
                         </span>
                       </div>
                       <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {fmt(l.total, currency)}
+                        <Cifra>{fmt(l.total, currency)}</Cifra>
                       </strong>
                       <div className="fx-cart-line-ctl">
                         <div
@@ -640,7 +644,9 @@ export function SellWorkspace({
                 </div>
                 <div className="fx-cart-total">
                   <span>Total</span>
-                  <output aria-live="polite">{fmt(total, currency)}</output>
+                  <output aria-live="polite">
+                    <Cifra>{fmt(total, currency)}</Cifra>
+                  </output>
                 </div>
                 <p className="fx-hint" style={{ marginBottom: 12 }}>
                   {merchant?.name ? `${merchant.name} · ` : ''}
@@ -743,7 +749,7 @@ function ProductCard({
               out ? ', agotado' : ''
             }${inCart ? `, ${inCart} en el carrito` : ''}`}
           >
-            <ProductThumb product={p} />
+            <ProductThumb product={p} size="card" />
             <span className="fx-product-body">
               <span className="fx-product-name">{productLabel(p)}</span>
               <span className="fx-product-meta">
@@ -755,7 +761,7 @@ function ProductCard({
           </button>
           <StockBadge product={p} />
           {inCart ? (
-            <span className="fx-product-qty" aria-hidden="true">
+            <span key={inCart} className="fx-product-qty" aria-hidden="true">
               × {inCart}
             </span>
           ) : null}
@@ -769,7 +775,7 @@ function ProductCard({
   return (
     <li>
       <div className="fx-pcard" data-in-cart={famQty > 0 ? 'true' : undefined}>
-        <ProductThumb product={head} />
+        <ProductThumb product={head} size="card" />
         <div className="fx-product-body">
           <span className="fx-product-name">{head.name}</span>
           <span className="fx-product-meta">
@@ -801,7 +807,7 @@ function ProductCard({
           })}
         </ul>
         {famQty ? (
-          <span className="fx-product-qty" aria-hidden="true">
+          <span key={famQty} className="fx-product-qty" aria-hidden="true">
             × {famQty}
           </span>
         ) : null}

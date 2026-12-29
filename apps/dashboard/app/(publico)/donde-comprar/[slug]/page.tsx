@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { categoryLabel, CHANNEL_LABEL } from '../../../lib/categories';
+import { fotoSrc } from '../../../lib/fotos';
 import { Icon } from '../../../lib/icons';
 import { directoryEntry } from '../../../lib/public-api';
 import { PublicShell } from '../../../lib/public-shell';
@@ -43,7 +44,12 @@ export default async function MerchantProfilePage({
         <article className="pb-profile" aria-labelledby="pb-merchant">
           <figure className="pb-profile-photo">
             {r.data.photo_ref ? (
-              <img src={`/${r.data.photo_ref}`} alt="" width={640} height={800} />
+              <img
+                {...fotoSrc(r.data.photo_ref, '(min-width: 768px) 420px, 100vw')}
+                alt=""
+                width={640}
+                height={800}
+              />
             ) : (
               <span className="pb-card-initial" aria-hidden="true">
                 {r.data.display_name.slice(0, 1).toUpperCase()}

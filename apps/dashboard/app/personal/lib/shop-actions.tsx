@@ -2,6 +2,7 @@
 
 import { currencyLabel } from '../../lib/fx';
 import { useMemo, useRef, useState } from 'react';
+import { Cifra } from '../../lib/cifra';
 import { Icon } from '../../lib/icons';
 import { newKey, personalCall, personalError } from './client';
 import { money, shortDate } from './format';
@@ -117,7 +118,7 @@ export function AddToCart({ product }: { product: ShopProduct }) {
           <span className="sr-only">Menos</span>
         </button>
         <output aria-live="polite" aria-label="Cantidad">
-          {qty}
+          <Cifra>{String(qty)}</Cifra>
         </output>
         <button
           type="button"
@@ -134,7 +135,7 @@ export function AddToCart({ product }: { product: ShopProduct }) {
           <p className="pm-muted">{inStock ? 'Total' : 'Sin existencias'}</p>
           <p>
             <span className="pm-amount pm-money">
-              {money(BigInt(price) * BigInt(qty), product.currency)}
+              <Cifra>{money(BigInt(price) * BigInt(qty), product.currency)}</Cifra>
             </span>
           </p>
         </div>
@@ -350,7 +351,9 @@ export function CreateOrderForm({
         <div className="pm-actionbar-total">
           <p className="pm-muted">Total del pedido</p>
           <p>
-            <span className="pm-amount pm-money">{money(total, currency)}</span>
+            <span className="pm-amount pm-money">
+              <Cifra>{money(total, currency)}</Cifra>
+            </span>
           </p>
           <Equivalence minor={total} currency={currency} />
         </div>

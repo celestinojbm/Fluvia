@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useMemo, useRef, useState } from 'react';
+import { Cifra } from '../../lib/cifra';
 import { formatAmount } from '../../lib/money-format';
 
 /**
@@ -224,7 +225,8 @@ export function MenuClient({
           {cart.length ? (
             <div className="mesa-bar">
               <span>
-                {cart.reduce((s, l) => s + l.qty, 0)} artículo(s) · {money(total, currency)}
+                {cart.reduce((s, l) => s + l.qty, 0)} artículo(s) ·{' '}
+                <Cifra>{money(total, currency)}</Cifra>
               </span>
               <button type="button" className="pay" onClick={() => setStep('review')}>
                 Revisar pedido
@@ -265,7 +267,9 @@ export function MenuClient({
           </ul>
           <p className="mesa-total">
             <span>Total</span>
-            <strong>{money(total, currency)}</strong>
+            <strong>
+              <Cifra>{money(total, currency)}</Cifra>
+            </strong>
           </p>
           <label className="mesa-field">
             <span>Tu nombre (opcional)</span>
@@ -397,7 +401,7 @@ function ItemSheet({
         disabled={!valid}
         onClick={() => onAdd(Object.values(sel).flat(), qty, note)}
       >
-        Agregar · {money(unit * qty, item.currency)}
+        Agregar · <Cifra>{money(unit * qty, item.currency)}</Cifra>
       </button>
       <button type="button" className="secondary" onClick={onClose}>
         Cancelar

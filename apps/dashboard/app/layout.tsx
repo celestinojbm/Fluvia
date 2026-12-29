@@ -3,6 +3,7 @@ import { SandboxBadge } from './lib/sandbox-badge';
 import '@fontsource-variable/manrope';
 import './brand.css';
 import './globals.css';
+import './movimiento.css';
 
 export const metadata = {
   title: 'Fluvia · Operación',

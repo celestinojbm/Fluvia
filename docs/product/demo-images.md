@@ -36,3 +36,11 @@ Conjunto **cerrado** servido por el dashboard y el checkout en `/catalog/<archiv
 | ![Cámara analógica sobre una mesa](../../apps/dashboard/public/catalog/tienda-camara.jpg)           | `catalog/tienda-camara.jpg`          | camera-vintage-wooden-old                                 | pixellaphoto             | [flickr](https://www.flickr.com/photos/137643065@N06/24243490551)  | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | flickr license id 9 = CC0 1.0 (página de origen, 2026-10-03; vía Openverse) |
 | ![Piezas de cerámica al aire libre](../../apps/dashboard/public/catalog/tienda-banner-hogar.jpg)    | `catalog/tienda-banner-hogar.jpg`    | Navajo Pottery.                                           | Bernard Spragg           | [flickr](https://www.flickr.com/photos/88123769@N02/14768170768)   | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | flickr license id 9 = CC0 1.0 (página de origen, 2026-10-03; vía Openverse) |
 | ![Perchero con ropa](../../apps/dashboard/public/catalog/tienda-banner-moda.jpg)                    | `catalog/tienda-banner-moda.jpg`     | Woman clothes in the store. Fashion store. Shopping mall. | Artem Beliaikin          | [flickr](https://www.flickr.com/photos/157635012@N07/49174901528)  | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | flickr license id 9 = CC0 1.0 (página de origen, 2026-10-03; vía Openverse) |
+
+## Versiones para pantallas de alta densidad
+
+Algunas fotos tienen además una versión `large` (WebP) con **el mismo encuadre** a la resolución nativa del original. El panel la ofrece con `srcset` y el navegador elige según el tamaño y la densidad reales.
+
+- Se recortan del original CC0, vuelto a descargar de su página y comprobado contra `originalSha256`. **Nunca se amplían**: la anchura del nombre (`-768`, `-683`…) es la que da el original.
+- Solo existe donde el original tiene más detalle que la base. En las demás, el origen no ofrece más resolución y la foto se queda como está.
+- Son archivos de presentación: la API y la base de datos siguen aceptando únicamente la referencia base (`catalog/<nombre>.jpg`).

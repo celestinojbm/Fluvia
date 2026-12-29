@@ -2,6 +2,7 @@
 
 import { currencyLabel } from '../../lib/fx';
 import { useEffect, useRef, useState } from 'react';
+import { Cifra } from '../../lib/cifra';
 import { Icon } from '../../lib/icons';
 import { QrCode } from '../../lib/venue/qr';
 import { newKey, personalCall, personalError, toMinor } from './client';
@@ -173,7 +174,7 @@ function ShowCode({ cards, installments }: { cards: PayCard[]; installments: num
           Importe máximo · {currencyLabel(card.currency)}
         </p>
         <output aria-live="polite" aria-label="Importe">
-          {money(minor ?? '0', card.currency)}
+          <Cifra>{money(minor ?? '0', card.currency)}</Cifra>
         </output>
       </div>
       <div className="pm-keypad" aria-label="Teclado">
