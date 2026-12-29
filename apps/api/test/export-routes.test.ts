@@ -277,6 +277,7 @@ describe('settlement report entries', () => {
         provider_ref: "'=cmd",
         status: 'amount_mismatch',
         currency: 'USD',
+        ledger_currency: 'USD',
         ledger_amount: '10.00',
         provider_amount: '9.00',
         ledger_amount_minor: '1000',
@@ -284,6 +285,27 @@ describe('settlement report entries', () => {
         payment_intent_id: '',
       },
     ]);
+  });
+
+  it('a charge in another currency is exported with its own currency and decimals', async () => {
+    const report = await createReport(orgA);
+    await adminPool.query(
+      `INSERT INTO reconciliation_entries
+         (report_id, tenant_id, provider, provider_ref, status,
+          ledger_amount, ledger_currency, provider_amount, payment_intent_id)
+       VALUES ($1, $2, 'mock', 'otra-moneda', 'currency_mismatch', 1000, 'JPY', 1000, $3)`,
+      [report, orgA, await createIntent(orgA, merchantA, '1000', '2026-01-05T00:00:00Z')]
+    );
+    const rows = parse(
+      (await get(orgA, `settlement_reports/${report}/entries?status=currency_mismatch`)).body
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      currency: 'USD',
+      provider_amount: '10.00',
+      ledger_currency: 'JPY',
+      ledger_amount: '1000',
+    });
   });
 
   it('a currency outside the registry keeps the minor units instead of failing', async () => {

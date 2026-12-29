@@ -343,10 +343,12 @@ export class ReconciliationService {
       provider_ref: string;
       status: ReconciliationStatus;
       ledger_amount: string | null;
+      ledger_currency: string | null;
       provider_amount: string | null;
       payment_intent_id: string | null;
     }>(
-      `SELECT provider_ref, status, ledger_amount::text, provider_amount::text, payment_intent_id
+      `SELECT provider_ref, status, ledger_amount::text, ledger_currency, provider_amount::text,
+              payment_intent_id
        FROM reconciliation_entries
        WHERE report_id = $1 AND ($2::text IS NULL OR status = $2)
        ORDER BY status, provider_ref
@@ -359,6 +361,7 @@ export class ReconciliationService {
         providerRef: r.provider_ref,
         status: r.status,
         ledgerAmount: r.ledger_amount,
+        ledgerCurrency: r.ledger_currency,
         providerAmount: r.provider_amount,
         paymentIntentId: r.payment_intent_id,
       })),
