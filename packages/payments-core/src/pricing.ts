@@ -8,7 +8,7 @@ import { Money } from '@fluvia/money';
  * fija "2% por transacción por el momento"; mañana podría ser mixto/por volumen).
  */
 export interface FeeSchedule {
-  /** Fee de plataforma (Ff) para un monto bruto. Debe cumplir 0 ≤ Ff ≤ monto. */
+  /** Fee de plataforma (Ff) para un monto bruto. Debe cumplir 0 ≤ Ff < monto. */
   platformFee(amount: Money): Money;
 }
 
@@ -29,7 +29,13 @@ export class FlatBpsFeeSchedule implements FeeSchedule {
     if (this.bps === 0 || amount.isZero()) return Money.zero(amount.currency);
     // allocate([Ff_bps, resto_bps]): el primer trozo es Ff = round(monto·bps/10000)
     // por mayor residuo; Ff + resto == monto exacto, así que Ff nunca excede monto.
-    return amount.allocate([this.bps, 10_000 - this.bps])[0]!;
+    const fee = amount.allocate([this.bps, 10_000 - this.bps])[0]!;
+    // Con tarifa < 100% el comercio siempre recibe algo: en importes mínimos el
+    // redondeo podría llevarse el cobro entero, y un cobro sin neto no tiene
+    // asiento posible (el proveedor cobraría y el ledger no podría registrarlo).
+    return this.bps < 10_000 && fee.amount >= amount.amount
+      ? Money.of(amount.amount - 1n, amount.currency)
+      : fee;
   }
 }
 

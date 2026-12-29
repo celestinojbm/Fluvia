@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { loadConfig } from '@fluvia/config';
-import { createPool, type Pool } from '@fluvia/db';
+import { createPool, withTenantTransaction, type Pool } from '@fluvia/db';
 import { AuthService } from '@fluvia/auth';
 import { ApiKeyService, IdentityService } from '@fluvia/identity';
 import { InboxProcessor, signWebhookPayload } from '@fluvia/inbox';
 import { LedgerService, PostingService } from '@fluvia/ledger';
+import { Money } from '@fluvia/money';
 import {
   DisputeService,
   MOCK_PROVIDER_NAME,
@@ -14,6 +15,7 @@ import {
   PaymentConfirmationService,
   PaymentIntentService,
   PayoutService,
+  RefundService,
   ZERO_FEE_SCHEDULE,
   createMockInboxRegistration,
 } from '@fluvia/payments-core';
@@ -34,6 +36,8 @@ let authPool: Pool;
 let adminPool: Pool;
 let inboxPool: Pool;
 let processor: InboxProcessor;
+let posting: PostingService;
+let refunds: RefundService;
 let secret: string;
 let org: string;
 const PASSWORD = 'bills password 77';
@@ -148,6 +152,28 @@ async function drainEvent(eventId: string) {
   throw new Error(`el evento ${eventId} sigue pendiente tras 10 s`);
 }
 
+/** Devuelve `amount` del cobro confirmado de un link (con saldo disponible). */
+async function refundLink(linkId: string, amount: number) {
+  const i = await adminPool.query<{ id: string; merchant_id: string; amount: string }>(
+    `SELECT id, merchant_id, amount::text FROM payment_intents
+      WHERE payment_link_id = $1 AND amount_captured > 0`,
+    [linkId]
+  );
+  const intent = i.rows[0]!;
+  await posting.releaseSettlement({
+    tenantId: org,
+    merchantId: intent.merchant_id,
+    idempotencyKey: `settle:${intent.id}`,
+    sourceType: 'settlement',
+    sourceId: intent.id,
+    amount: Money.of(intent.amount, 'USD'),
+  });
+  const r = await withTenantTransaction(appPool, org, (c) =>
+    refunds.beginIn(c, org, { paymentIntentId: intent.id, amount: BigInt(amount) })
+  );
+  await refunds.execute(org, r.id);
+}
+
 /** Pedido con las líneas dadas, enviado a cocina y con la cuenta pedida. */
 async function orderWithBill(lines: Array<[string, number]>) {
   const o = await call(waiter, 'POST', '/dining/orders', { branch_id: branch, mode: 'takeaway' });
@@ -164,6 +190,20 @@ async function orderWithBill(lines: Array<[string, number]>) {
   expect(req.statusCode).toBe(200);
   return o.json().id as string;
 }
+
+const amountPart = async (billId: string, amount: number, version: number, label: string) => {
+  const r = await call(cashier, 'POST', `/dining/bills/${billId}/allocations`, {
+    kind: 'amount',
+    amount,
+    label,
+    expected_version: version,
+  });
+  expect(r.statusCode).toBe(201);
+  return {
+    version: r.json().version as number,
+    part: r.json().allocations.find((a: { label: string }) => a.label === label),
+  };
+};
 
 beforeAll(async () => {
   const config = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'error' });
@@ -188,7 +228,7 @@ beforeAll(async () => {
   await app.ready();
   // MISMO cableado del worker para aplicar webhooks.
   const intents = new PaymentIntentService(appPool);
-  const posting = new PostingService(new LedgerService(appPool), appPool);
+  posting = new PostingService(new LedgerService(appPool), appPool);
   const provider = new MockPaymentProvider();
   const confirmation = new PaymentConfirmationService(
     appPool,
@@ -197,6 +237,7 @@ beforeAll(async () => {
     provider,
     ZERO_FEE_SCHEDULE
   );
+  refunds = new RefundService(appPool, intents, posting, provider);
   processor = new InboxProcessor(inboxPool, {});
   processor.register(
     MOCK_PROVIDER_NAME,
@@ -408,6 +449,251 @@ describe('cuenta dividida', () => {
     await settleByWebhook(pending.linkId!, 'payment.succeeded');
     const done = (await call(cashier, 'GET', `/dining/bills/${billId}`)).json();
     expect(done).toMatchObject({ status: 'paid', charged: 3333, anomalies: [] });
+  });
+});
+
+describe('fracción anulada o devuelta', () => {
+  it('un checkout abierto ANTES de anular la fracción ya no puede cobrarla', async () => {
+    const orderId = await orderWithBill([['sopa', 1]]);
+    const b = (await call(cashier, 'POST', `/dining/orders/${orderId}/bill`)).json();
+    const { version, part } = await amountPart(b.id, 1000, b.version, 'Ana');
+    const linkId = part.pay_url.split('/l/')[1]!;
+    const opened = await app.inject({
+      method: 'POST',
+      url: `/v1/payment_links/${linkId}/sessions`,
+    });
+    expect(opened.statusCode).toBe(200);
+    const voided = await call(
+      cashier,
+      'POST',
+      `/dining/bills/${b.id}/allocations/${part.id}/void`,
+      { reason: 'paga otra persona', expected_version: version }
+    );
+    expect(voided.statusCode).toBe(200);
+
+    const late = await app.inject({
+      method: 'POST',
+      url: `/v1/checkout_sessions/${opened.json().checkout_session_id}/confirm`,
+      headers: { 'x-checkout-client-secret': opened.json().client_secret },
+      payload: { payment_method_token: 'tok_approve' },
+    });
+    expect(late.statusCode).toBe(409);
+    expect(late.json().error.code).toBe('payment_link_inactive');
+    const attempts = await adminPool.query(
+      `SELECT 1 FROM payment_attempts a JOIN payment_intents i ON i.id = a.intent_id
+        WHERE i.payment_link_id = $1`,
+      [linkId]
+    );
+    expect(attempts.rowCount).toBe(0);
+  });
+
+  it('el MOTOR impide empezar un cobro sobre un link deshabilitado', async () => {
+    const orderId = await orderWithBill([['sopa', 1]]);
+    const b = (await call(cashier, 'POST', `/dining/orders/${orderId}/bill`)).json();
+    const { part } = await amountPart(b.id, 1000, b.version, 'Ana');
+    const linkId = part.pay_url.split('/l/')[1]!;
+    await app.inject({ method: 'POST', url: `/v1/payment_links/${linkId}/sessions` });
+    await adminPool.query(`UPDATE payment_links SET status = 'disabled' WHERE id = $1`, [linkId]);
+    const go = async (status: string) =>
+      adminPool.query(`UPDATE payment_intents SET status = $2 WHERE payment_link_id = $1`, [
+        linkId,
+        status,
+      ]);
+    await go('requires_payment_method');
+    await go('requires_confirmation');
+    await expect(go('processing')).rejects.toThrow(/FLUVIA_LINK_INACTIVE/);
+  });
+
+  it('lo devuelto no cuenta como cobrado: la cuenta no se cierra corta y se puede volver a cobrar', async () => {
+    const orderId = await orderWithBill([
+      ['sopa', 1],
+      ['pasta', 1],
+    ]);
+    const b = (await call(cashier, 'POST', `/dining/orders/${orderId}/bill`)).json();
+    const ana = await amountPart(b.id, 1000, b.version, 'Ana');
+    const luis = await amountPart(b.id, 2000, ana.version, 'Luis');
+    const paidAna = await pay(ana.part.pay_url, 'tok_approve');
+    await refundLink(paidAna.linkId!, 1000);
+    expect((await pay(luis.part.pay_url, 'tok_approve')).confirm!.statusCode).toBe(200);
+
+    const open = (await call(cashier, 'GET', `/dining/bills/${b.id}`)).json();
+    expect(open).toMatchObject({ status: 'open', charged: 2000, remainder: 1000 });
+    const anaNow = open.allocations.find((a: { label: string }) => a.label === 'Ana');
+    expect(anaNow).toMatchObject({ charge: 'refunded', refunded: 1000 });
+
+    // La fracción devuelta por completo se puede anular; el resto se vuelve a cobrar.
+    const voided = await call(
+      cashier,
+      'POST',
+      `/dining/bills/${b.id}/allocations/${anaNow.id}/void`,
+      { reason: 'se devolvió', expected_version: open.version }
+    );
+    expect(voided.statusCode).toBe(200);
+    expect(voided.json()).toMatchObject({ status: 'open', anomalies: [] });
+    const eva = await amountPart(b.id, 1000, voided.json().version, 'Eva');
+    expect((await pay(eva.part.pay_url, 'tok_approve')).confirm!.statusCode).toBe(200);
+    const done = (await call(cashier, 'GET', `/dining/bills/${b.id}`)).json();
+    expect(done).toMatchObject({ status: 'paid', charged: 3000, anomalies: [] });
+  });
+
+  it('una devolución parcial deja por cobrar exactamente lo devuelto', async () => {
+    const orderId = await orderWithBill([['pasta', 1]]);
+    const b = (await call(cashier, 'POST', `/dining/orders/${orderId}/bill`)).json();
+    const ana = await amountPart(b.id, 1500, b.version, 'Ana');
+    const paid = await pay(ana.part.pay_url, 'tok_approve');
+    await refundLink(paid.linkId!, 300);
+    const open = (await call(cashier, 'GET', `/dining/bills/${b.id}`)).json();
+    expect(open).toMatchObject({ status: 'open', charged: 1200, remainder: 800 });
+    // Ni un céntimo más de lo que falta…
+    const over = await call(cashier, 'POST', `/dining/bills/${b.id}/allocations`, {
+      kind: 'amount',
+      amount: 801,
+      expected_version: open.version,
+    });
+    expect(over.statusCode).toBe(409);
+    const rest = await amountPart(b.id, 800, open.version, 'Resto');
+    expect((await pay(rest.part.pay_url, 'tok_approve')).confirm!.statusCode).toBe(200);
+    const done = (await call(cashier, 'GET', `/dining/bills/${b.id}`)).json();
+    expect(done).toMatchObject({ status: 'paid', charged: 2000 });
+  });
+});
+
+describe('pedido sin nada que cobrar', () => {
+  it('una devolución de cortesía no deja la cuenta abierta para siempre: se cierra con su motivo', async () => {
+    const orderId = await orderWithBill([
+      ['sopa', 1],
+      ['pasta', 1],
+    ]);
+    const b = (await call(cashier, 'POST', `/dining/orders/${orderId}/bill`)).json();
+    const close = (user: User, version: number, reason = 'cortesía por la demora') =>
+      call(user, 'POST', `/dining/bills/${b.id}/close-refunded`, {
+        reason,
+        expected_version: version,
+      });
+    const ana = await amountPart(b.id, 1000, b.version, 'Ana');
+    const luis = await amountPart(b.id, 2000, ana.version, 'Luis');
+    const paidAna = await pay(ana.part.pay_url, 'tok_approve');
+    await refundLink(paidAna.linkId!, 300);
+    // Falta cobrar a Luis: no es una diferencia devuelta, es dinero por cobrar.
+    expect((await call(cashier, 'GET', `/dining/bills/${b.id}`)).json().closable_refunded).toBe(
+      false
+    );
+    expect((await close(cashier, luis.version)).statusCode).toBe(409);
+
+    expect((await pay(luis.part.pay_url, 'tok_approve')).confirm!.statusCode).toBe(200);
+    const open = (await call(cashier, 'GET', `/dining/bills/${b.id}`)).json();
+    expect(open).toMatchObject({ status: 'open', charged: 2700, closable_refunded: true });
+    expect((await close(waiter, open.version)).statusCode).toBe(403);
+    expect((await close(cashier, open.version, '')).statusCode).toBe(400);
+    const done = await close(cashier, open.version);
+    expect(done.statusCode).toBe(200);
+    expect(done.json()).toMatchObject({
+      status: 'paid',
+      charged: 2700,
+      refunded: 300,
+      remainder: 0,
+      closable_refunded: false,
+    });
+    expect((await call(cashier, 'GET', `/dining/orders/${orderId}`)).json().status).toBe('closed');
+    const ev = await adminPool.query<{ payload: Record<string, string>; actor_id: string }>(
+      `SELECT payload, actor_id FROM dining_events WHERE order_id = $1 AND type = 'bill_closed_refunded'`,
+      [orderId]
+    );
+    expect(ev.rows[0]!.payload).toEqual({
+      total: '3000',
+      charged: '2700',
+      refunded: '300',
+      reason: 'cortesía por la demora',
+    });
+    expect(ev.rows[0]!.actor_id).toBe(cashier.userId);
+  });
+
+  it('cobrada y devuelta entera antes de que nadie la mirara: también se puede cerrar', async () => {
+    const orderId = await orderWithBill([['pasta', 1]]);
+    const b = (await call(cashier, 'POST', `/dining/orders/${orderId}/bill`)).json();
+    const full = await call(cashier, 'POST', `/dining/bills/${b.id}/allocations`, {
+      kind: 'full',
+      expected_version: b.version,
+    });
+    const paid = await pay(full.json().allocations[0].pay_url, 'tok_approve');
+    await refundLink(paid.linkId!, 2000);
+    const open = (await call(cashier, 'GET', `/dining/bills/${b.id}`)).json();
+    expect(open).toMatchObject({ status: 'open', closable_refunded: true });
+    const done = await call(cashier, 'POST', `/dining/bills/${b.id}/close-refunded`, {
+      reason: 'el cliente se fue',
+      expected_version: open.version,
+    });
+    expect(done.json()).toMatchObject({ status: 'paid', charged: 0, refunded: 2000, remainder: 0 });
+  });
+
+  it('una cuenta ya pagada que luego se devuelve no vuelve a pedir dinero', async () => {
+    const orderId = await orderWithBill([['pasta', 1]]);
+    const b = (await call(cashier, 'POST', `/dining/orders/${orderId}/bill`)).json();
+    const full = await call(cashier, 'POST', `/dining/bills/${b.id}/allocations`, {
+      kind: 'full',
+      expected_version: b.version,
+    });
+    const paid = await pay(full.json().allocations[0].pay_url, 'tok_approve');
+    expect((await call(cashier, 'GET', `/dining/bills/${b.id}`)).json().status).toBe('paid');
+    await refundLink(paid.linkId!, 2000);
+    expect((await call(cashier, 'GET', `/dining/bills/${b.id}`)).json()).toMatchObject({
+      status: 'paid',
+      remainder: 0,
+      refunded: 2000,
+      closable_refunded: false,
+    });
+  });
+
+  it('no se puede pedir una cuenta de cero, y el pedido vacío se cancela y libera la mesa', async () => {
+    const area = await call(owner, 'POST', '/venue/areas', { branch_id: branch, name: 'Salón' });
+    const table = await call(owner, 'POST', '/venue/tables', {
+      branch_id: branch,
+      area_id: area.json().id,
+      label: 'M9',
+      capacity: 4,
+    });
+    expect(table.statusCode).toBe(201);
+    const open = () =>
+      call(waiter, 'POST', '/dining/orders', {
+        branch_id: branch,
+        mode: 'dine_in',
+        table_id: table.json().id,
+      });
+    const o = (await open()).json();
+    const added = await call(waiter, 'POST', `/dining/orders/${o.id}/lines`, {
+      expected_version: o.version,
+      lines: [{ product_id: products.sopa, quantity: 1 }],
+    });
+    // Con algo servido o por servir no se cancela: se anulan las líneas antes.
+    const early = await call(waiter, 'POST', `/dining/orders/${o.id}/cancel`, {
+      reason: 'mesa equivocada',
+      expected_version: added.json().version,
+    });
+    expect(early.statusCode).toBe(409);
+    const voided = await call(
+      waiter,
+      'POST',
+      `/dining/orders/${o.id}/lines/${added.json().lines[0].id}/void`,
+      { reason: 'se equivocaron', expected_version: added.json().version }
+    );
+    expect(voided.statusCode).toBe(200);
+    const long = await call(waiter, 'POST', `/dining/orders/${o.id}/cancel`, {
+      reason: 'x'.repeat(141),
+      expected_version: voided.json().version,
+    });
+    expect(long.statusCode).toBe(400);
+    const zero = await call(waiter, 'POST', `/dining/orders/${o.id}/request-bill`, {
+      expected_version: voided.json().version,
+    });
+    expect(zero.statusCode).toBe(409);
+
+    const cancelled = await call(waiter, 'POST', `/dining/orders/${o.id}/cancel`, {
+      reason: 'mesa equivocada',
+      expected_version: voided.json().version,
+    });
+    expect(cancelled.statusCode).toBe(200);
+    expect(cancelled.json().status).toBe('cancelled');
+    expect((await open()).statusCode).toBe(201);
   });
 });
 

@@ -22,6 +22,7 @@ interface HostedView {
   payment_intent: { id: string; status: string; amount: number; currency: string };
   /** Venta de cobro único ya cobrada/cobrando por OTRO checkout: este no cobra. */
   sale_closed?: boolean;
+  link_inactive?: boolean;
 }
 
 // `uncertain`: el confirm no devolvió una vista válida (red/5xx/4xx). El pago
@@ -133,6 +134,7 @@ export function CheckoutClient({ sessionId, locale }: { sessionId: string; local
           ?.error?.code;
         if (
           code === 'sale_already_charged' ||
+          code === 'payment_link_inactive' ||
           code === 'installment_plan_active' ||
           code === 'order_cancelled'
         ) {
@@ -156,7 +158,8 @@ export function CheckoutClient({ sessionId, locale }: { sessionId: string; local
   // proveedor simulado lo resuelva; nunca se asume el desenlace.
   const pendingNow =
     phase === 'ready' &&
-    view?.status === 'open' &&
+    view !== null &&
+    view.status !== 'completed' &&
     (view.payment_intent.status === 'processing' || view.payment_intent.status === 'submitted');
   const pendingPolls = useRef(0);
   useEffect(() => {
@@ -218,12 +221,17 @@ export function CheckoutClient({ sessionId, locale }: { sessionId: string; local
   }
 
   const intentStatus = view.payment_intent.status;
-  const done = view.status === 'completed';
-  const expired = view.status === 'expired';
+  // Lo que pasó con el DINERO manda sobre el reloj de la sesión: a quien pagó
+  // (o tiene el pago en curso) nunca se le dice «expiró», porque pagaría otra vez.
+  const done =
+    view.status === 'completed' ||
+    ['succeeded', 'partially_refunded', 'refunded'].includes(intentStatus);
+  const pending = !done && (intentStatus === 'processing' || intentStatus === 'submitted');
+  const expired = view.status === 'expired' && !done && !pending;
   const failed = intentStatus === 'failed';
-  const pending =
-    view.status === 'open' && (intentStatus === 'processing' || intentStatus === 'submitted');
   const saleClosed = view.status === 'open' && !failed && !pending && view.sale_closed === true;
+  // El comercio desactivó el enlace: este checkout ya no puede empezar un cobro.
+  const withdrawn = view.status === 'open' && !failed && !pending && view.link_inactive === true;
   const orderView = order.kind === 'ok' ? order.view : null;
   const plan = orderView?.installments.plan ?? null;
   // Plan de cuotas SIMULADO vivo: la compra no se paga con otro método (lo
@@ -231,7 +239,13 @@ export function CheckoutClient({ sessionId, locale }: { sessionId: string; local
   const planActive = plan !== null && plan.status !== 'declined';
   const cancelled = orderView?.order.cancelled === true && !done;
   const canPay =
-    view.status === 'open' && !failed && !pending && !saleClosed && !planActive && !cancelled;
+    view.status === 'open' &&
+    !failed &&
+    !pending &&
+    !saleClosed &&
+    !withdrawn &&
+    !planActive &&
+    !cancelled;
   const planHref = `/c/${sessionId}/cuotas${locale === 'en' ? '?lang=en' : ''}#${encodeURIComponent(clientSecret())}`;
 
   let statusMessage = t.statusOpen;
@@ -241,11 +255,12 @@ export function CheckoutClient({ sessionId, locale }: { sessionId: string; local
   else if (pending) statusMessage = t.paymentPending;
   else if (cancelled) statusMessage = t.saleCancelled;
   else if (saleClosed) statusMessage = t.saleClosed;
+  else if (withdrawn) statusMessage = t.linkInactive;
   const tone = done
     ? 'ok'
     : expired || failed
       ? 'bad'
-      : saleClosed || cancelled || pending
+      : saleClosed || withdrawn || cancelled || pending
         ? 'warn'
         : 'neutral';
   const merchant = orderView?.order.merchant_name ?? null;

@@ -116,6 +116,19 @@ export class WebhookDeliverer {
   async runOnce(): Promise<DelivererRunStats> {
     const stats: DelivererRunStats = { claimed: 0, delivered: 0, retried: 0, dead: 0 };
 
+    // Zombies (mismo barrido que el outbox): el proceso murio tras reclamar el
+    // ultimo intento. El claim exige attempts < max, asi que sin esto la fila
+    // quedaria pending para siempre y ni siquiera podria reenviarse a mano.
+    const swept = await this.webhookPool.query(
+      `UPDATE webhook_events
+       SET status = 'dead',
+           last_error = COALESCE(last_error, 'max delivery attempts exhausted (lease expired)')
+       WHERE status = 'pending' AND attempts >= $1 AND next_attempt_at <= now()
+       RETURNING id`,
+      [RETRY_SCHEDULE_MS.length]
+    );
+    stats.dead += swept.rowCount ?? 0;
+
     // UPDATE ... RETURNING no garantiza orden: segun el plan de la union, un lote
     // podia salir desordenado. El SELECT final lo devuelve en el orden de reclamo.
     const claimed = await this.webhookPool.query<ClaimedRow>(
@@ -374,6 +387,10 @@ export class WebhookDeliverer {
     });
   }
 
+  /**
+   * Una entrega CONFIRMADA prevalece sobre el barrido de otro worker que, con el
+   * lease vencido, ya la dio por muerta.
+   */
   private async finish(
     row: ClaimedRow,
     stats: DelivererRunStats,
@@ -385,7 +402,7 @@ export class WebhookDeliverer {
        SET status = $2,
            delivered_at = CASE WHEN $2 = 'delivered' THEN now() ELSE delivered_at END,
            last_error = $3, locked_by = NULL
-       WHERE id = $1 AND status = 'pending'`,
+       WHERE id = $1 AND (status = 'pending' OR (status = 'dead' AND $2 = 'delivered'))`,
       [row.id, status, error]
     );
     if (status === 'delivered') stats.delivered += 1;

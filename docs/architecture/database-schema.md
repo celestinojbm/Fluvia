@@ -69,6 +69,14 @@ intent fijó al crearse (0073). Reglas del motor:
 El ledger registra solo la moneda del cobro; el lado de la moneda de pago vive en el
 intent. La conciliación compara la liquidación pactada, si existe (0082).
 
+### Integridad de cobro (0085)
+
+- `payment_intents_inactive_link_guard`: ningún cobro **arranca** (`requires_confirmation → processing`) sobre un link deshabilitado, aunque su checkout se abriera antes (`FLUVIA_LINK_INACTIVE` → `payment_link_inactive`, 409). Un cobro ya enviado al proveedor sigue su curso.
+- Cuenta del restaurante: cada fracción viva ocupa su importe **menos lo devuelto** (`payment_intents.amount_refunded`). La cuenta pasa a `paid` solo cuando lo cobrado y no devuelto suma el total; lo devuelto se puede volver a cobrar o, si no se va a recobrar, el personal cierra la cuenta con su motivo (`POST …/dining/bills/:id/close-refunded`, evento `bill_closed_refunded`).
+- `sweep_checkout_sessions()`: una sesión no vence con el cobro en curso, y un cobro ya devuelto la completa. Bloquea también el intent, para decidir con su estado vigente.
+- Aplicar en ventana de mantenimiento: crea un índice sobre `payment_attempts` sin `CONCURRENTLY`.
+- `list_tenants_with_uncertain_payments()` incluye los `submitted` de más de 30 minutos (última consulta hace más de 15): un webhook perdido ya no deja el cobro sin cerrar.
+
 ### `credit_plans.interest_bps` (0084, #95)
 
 El interés de un plan del programa de crédito pasa por el guard de cargos al cliente

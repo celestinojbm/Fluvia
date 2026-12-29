@@ -162,6 +162,11 @@
       "type": "conflict_error",
       "message": "This sale already has a payment in progress or completed"
     },
+    "payment_link_inactive": {
+      "status": 409,
+      "type": "conflict_error",
+      "message": "This payment link is no longer active"
+    },
     "sale_release_unverified": {
       "status": 409,
       "type": "conflict_error",
@@ -564,6 +569,7 @@
     "PaymentLinkNotFoundError": "not_found",
     "PaymentLinkInvalidMerchantError": "validation_error",
     "SaleAlreadyChargedError": "sale_already_charged",
+    "PaymentLinkInactiveError": "payment_link_inactive",
     "SaleReleaseUnverifiedError": "sale_release_unverified",
     "WebhookEndpointNotFoundError": "not_found",
     "InvalidWebhookTopicError": "validation_error",

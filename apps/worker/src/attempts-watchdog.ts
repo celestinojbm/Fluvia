@@ -13,6 +13,8 @@ export interface AttemptsHealth {
   sweptToIndeterminate: number;
   indeterminateTotal: number;
   indeterminateAged: number;
+  /** Asíncronos aceptados hace más de un día sin webhook ni consulta que los cierre. */
+  submittedAged: number;
 }
 
 export interface WatchdogLogger {
@@ -46,6 +48,7 @@ export class AttemptsWatchdog {
       sweptToIndeterminate: byMetric.swept_to_indeterminate ?? 0,
       indeterminateTotal: byMetric.indeterminate_total ?? 0,
       indeterminateAged: byMetric.indeterminate_aged ?? 0,
+      submittedAged: byMetric.submitted_aged ?? 0,
     };
     if (health.sweptToIndeterminate > 0) {
       this.logger?.error(
@@ -59,6 +62,12 @@ export class AttemptsWatchdog {
       this.logger?.error(
         { aged: health.indeterminateAged, total: health.indeterminateTotal },
         'AGED INDETERMINATE ATTEMPTS awaiting verified resolution — investigate'
+      );
+    }
+    if (health.submittedAged > 0) {
+      this.logger?.error(
+        { aged: health.submittedAged },
+        'ASYNC ATTEMPTS WITHOUT PROVIDER OUTCOME for over a day — check webhook delivery'
       );
     }
     try {

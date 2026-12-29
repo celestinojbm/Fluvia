@@ -293,6 +293,97 @@ describe('plano alojado (getByClientSecret, F3-05c)', () => {
   });
 });
 
+describe('TTL vencido con el cobro en curso o ya hecho', () => {
+  async function seedExpired(intentId: string) {
+    const secret = `cs_${randomUUID()}`;
+    const r = await ctx.admin.query<{ id: string }>(
+      `INSERT INTO checkout_sessions
+         (tenant_id, payment_intent_id, client_secret_hash, expires_at)
+       VALUES ($1, $2, $3, now() - interval '1 minute') RETURNING id`,
+      [org, intentId, hashClientSecret(secret)]
+    );
+    return { id: r.rows[0]!.id, secret };
+  }
+  const sweep = () => ctx.worker.query('SELECT * FROM sweep_checkout_sessions()');
+  const statusOf = async (id: string) =>
+    (
+      await ctx.admin.query<{ status: string }>(
+        `SELECT status FROM checkout_sessions WHERE id = $1`,
+        [id]
+      )
+    ).rows[0]!.status;
+
+  it('no vence mientras el cobro está en curso; al confirmarse, completa UNA vez', async () => {
+    const intentId = await newIntent();
+    for (const to of ['requires_payment_method', 'requires_confirmation', 'processing'] as const) {
+      await intents.transition(org, intentId, to);
+    }
+    const s = await seedExpired(intentId);
+    expect((await service.getByClientSecret(s.id, s.secret)).status).toBe('open');
+    await sweep();
+    expect(await statusOf(s.id)).toBe('open');
+    expect(await checkoutTopics(s.id)).toEqual([]);
+
+    await intents.transition(org, intentId, 'succeeded');
+    await sweep();
+    expect((await service.getByClientSecret(s.id, s.secret)).status).toBe('completed');
+    expect(await checkoutTopics(s.id)).toEqual(['checkout_session.completed']);
+  });
+
+  it('si el cobro en curso termina rechazado, entonces sí vence', async () => {
+    const intentId = await newIntent();
+    for (const to of ['requires_payment_method', 'requires_confirmation', 'processing'] as const) {
+      await intents.transition(org, intentId, to);
+    }
+    const s = await seedExpired(intentId);
+    await intents.transition(org, intentId, 'failed');
+    await sweep();
+    expect(await statusOf(s.id)).toBe('expired');
+  });
+
+  it.each(['service', 'sweep'] as const)(
+    'no vence si el cobro ARRANCA mientras se consulta (%s)',
+    async (path) => {
+      const intentId = await newIntent();
+      await intents.transition(org, intentId, 'requires_payment_method');
+      await intents.transition(org, intentId, 'requires_confirmation');
+      const s = await seedExpired(intentId);
+      // Como la confirmación: bloquea la sesión, arranca el cobro y confirma sin
+      // tocar la fila de la sesión.
+      const confirm = await ctx.admin.connect();
+      try {
+        await confirm.query('BEGIN');
+        await confirm.query(`SELECT 1 FROM checkout_sessions WHERE id = $1 FOR UPDATE`, [s.id]);
+        const reading = path === 'sweep' ? sweep() : service.getByClientSecret(s.id, s.secret);
+        await new Promise((r) => setTimeout(r, 300));
+        await confirm.query(`UPDATE payment_intents SET status = 'processing' WHERE id = $1`, [
+          intentId,
+        ]);
+        await confirm.query('COMMIT');
+        await reading;
+      } finally {
+        confirm.release();
+      }
+      expect(await statusOf(s.id)).toBe('open');
+      expect(await checkoutTopics(s.id)).toEqual([]);
+    }
+  );
+
+  it.each(['service', 'sweep'] as const)(
+    'cobrado y ya devuelto cuenta como completado, no como vencido (%s)',
+    async (path) => {
+      const intentId = await newIntent();
+      await driveIntentToSucceeded(intents, org, intentId);
+      await intents.transition(org, intentId, 'refunded');
+      const s = await seedExpired(intentId);
+      if (path === 'sweep') await sweep();
+      else await service.getByClientSecret(s.id, s.secret);
+      expect(await statusOf(s.id)).toBe('completed');
+      expect(await checkoutTopics(s.id)).toEqual(['checkout_session.completed']);
+    }
+  );
+});
+
 describe('confirm alojado (confirmByClientSecret, F3-05c-iii)', () => {
   async function attemptCount(intentId: string): Promise<number> {
     const r = await ctx.admin.query<{ n: string }>(

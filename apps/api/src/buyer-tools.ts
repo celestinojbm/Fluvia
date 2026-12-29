@@ -35,6 +35,7 @@ const CHARGE: Record<string, string> = {
   failed: 'rechazado (se puede reintentar)',
   in_progress: 'en confirmación con el proveedor (no pagues de nuevo)',
   charged: 'pagado',
+  refunded: 'devuelto',
 };
 const SESSION: Record<string, string> = {
   open: 'abierto',

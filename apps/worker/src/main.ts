@@ -111,6 +111,10 @@ const attemptsIndeterminateAged = registry.gauge(
   'fluvia_payment_attempts_indeterminate_aged',
   'Attempts indeterminate envejecidos (>30 min) — 0 = sano'
 );
+const attemptsSubmittedAged = registry.gauge(
+  'fluvia_payment_attempts_submitted_aged',
+  'Attempts asincronos sin desenlace del proveedor (>24 h) — 0 = sano'
+);
 const webhookDeliveriesTotal = registry.counter(
   'fluvia_webhook_deliveries_total',
   'Entregas de webhooks salientes por resultado',
@@ -308,6 +312,7 @@ const attemptsWatchdog = new AttemptsWatchdog(workerPool, logger, {
     if (health.sweptToIndeterminate > 0) attemptsSweptTotal.inc({}, health.sweptToIndeterminate);
     attemptsIndeterminate.set({}, health.indeterminateTotal);
     attemptsIndeterminateAged.set({}, health.indeterminateAged);
+    attemptsSubmittedAged.set({}, health.submittedAged);
   },
 });
 // F3-05c-ii: entrega garantizada de eventos de checkout. La politica vive en

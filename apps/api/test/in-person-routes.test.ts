@@ -7,12 +7,15 @@ import { AuthService } from '@fluvia/auth';
 import { ApiKeyService, IdentityService } from '@fluvia/identity';
 import { InboxProcessor, signWebhookPayload } from '@fluvia/inbox';
 import { LedgerService, PostingService } from '@fluvia/ledger';
+import { BusinessProfileService, InPersonService } from '@fluvia/commerce';
 import {
+  CheckoutSessionService,
   DisputeService,
   MOCK_PROVIDER_NAME,
   MockPaymentProvider,
   PaymentConfirmationService,
   PaymentIntentService,
+  PaymentLinkService,
   PayoutService,
   ZERO_FEE_SCHEDULE,
   createMockInboxRegistration,
@@ -352,6 +355,42 @@ describe('Cobrar → Acercar tarjeta (simulador) → resultado verificado → re
     });
     expect(r.json().state).toBe('uncertain');
     expect(r.json().receipt).toBeNull();
+  });
+
+  it('el enlace se desactiva a mitad del cobro: rechazado, no «procesando» para siempre', async () => {
+    const p = await toWaiting(await newCharge(1_500));
+    const intents = new PaymentIntentService(appPool);
+    const checkout = new CheckoutSessionService(appPool, {
+      checkoutBaseUrl: 'https://pay.test',
+      confirmation: new PaymentConfirmationService(
+        appPool,
+        intents,
+        new PostingService(new LedgerService(appPool), appPool),
+        new MockPaymentProvider(),
+        ZERO_FEE_SCHEDULE
+      ),
+    });
+    const real = checkout.confirmByClientSecret.bind(checkout);
+    checkout.confirmByClientSecret = async (...args) => {
+      await adminPool.query(
+        `UPDATE payment_links SET status = 'disabled', disabled_at = now()
+          WHERE id = (SELECT payment_link_id FROM in_person_payments WHERE id = $1)`,
+        [p.id]
+      );
+      return real(...args);
+    };
+    const service = new InPersonService(appPool, {
+      business: new BusinessProfileService(appPool),
+      paymentLinks: new PaymentLinkService(appPool, {
+        checkoutBaseUrl: 'https://pay.test',
+        intents,
+        checkout,
+      }),
+      checkout,
+      sandbox: true,
+    });
+    const after = await service.simulateTap(org, owner.userId, p.id, 'approve');
+    expect(after).toMatchObject({ state: 'declined', failureCode: 'payment_link_inactive' });
   });
 
   it('cancelar antes de acercar la tarjeta: sin cargo; un toque posterior no cobra', async () => {

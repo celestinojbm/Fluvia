@@ -79,6 +79,16 @@ const REVIEWED_REDEFINITIONS: Record<string, string[]> = {
     '0029_operational_cases.sql',
     '0080_reconciliation_currency_mismatch.sql',
   ],
+  // 0085 reemplaza las cuatro con la misma firma, sobre la única definición de
+  // cada una: devoluciones en la cuenta, sesiones con cobro en curso y cobros
+  // asíncronos sin webhook.
+  'function fluvia_dining_bill_check': ['0060_dining_bills.sql', '0085_collection_guards.sql'],
+  'function sweep_checkout_sessions': ['0024_checkout_sweep.sql', '0085_collection_guards.sql'],
+  'function sweep_payment_attempts': ['0018_attempts_watchdog.sql', '0085_collection_guards.sql'],
+  'function list_tenants_with_uncertain_payments': [
+    '0053_program_maintenance.sql',
+    '0085_collection_guards.sql',
+  ],
 };
 
 const IDENT = '(?:[a-z_][a-z0-9_]*\\.)?([a-z_][a-z0-9_]*)';

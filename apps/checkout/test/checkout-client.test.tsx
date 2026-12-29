@@ -147,6 +147,31 @@ describe('CheckoutClient', () => {
     expect((await axe.run(container)).violations).toEqual([]);
   });
 
+  it('el comercio retiró el enlace: lo explica y no vuelve a ofrecer pagar', async () => {
+    let rejected = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (url.includes('/confirm')) {
+          rejected = true;
+          return Promise.resolve({
+            ok: false,
+            status: 409,
+            json: () => Promise.resolve({ error: { code: 'payment_link_inactive' } }),
+          });
+        }
+        const view = { ...OPEN_VIEW, sale_closed: false, link_inactive: rejected };
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(view) });
+      })
+    );
+    render(<CheckoutClient sessionId="s1" locale="es" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Pagar' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('status')).toHaveTextContent('retiró este cobro')
+    );
+    expect(screen.queryByRole('button', { name: 'Pagar' })).toBeNull();
+  });
+
   it('confirm 409 sale_already_charged is CERTAIN: reloads the view, never «uncertain»', async () => {
     let rejected = false;
     vi.stubGlobal(
@@ -173,6 +198,24 @@ describe('CheckoutClient', () => {
     expect(screen.queryByText(/No lo repitas/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Pagar' })).toBeNull();
   });
+
+  it.each([
+    ['processing', 'Tu pago se está procesando'],
+    ['succeeded', 'Pago completado'],
+  ])(
+    'sesión vencida con el cobro %s: nunca dice «expiró» ni invita a pagar otra vez',
+    async (status, text) => {
+      mockFetch(() => ({
+        ...OPEN_VIEW,
+        status: 'expired',
+        payment_intent: { ...OPEN_VIEW.payment_intent, status },
+      }));
+      render(<CheckoutClient sessionId="s1" locale="es" />);
+      expect(await screen.findByTestId('status')).toHaveTextContent(text);
+      expect(screen.getByTestId('status')).not.toHaveTextContent('expiró');
+      expect(screen.queryByRole('button', { name: 'Pagar' })).toBeNull();
+    }
+  );
 
   it('a double submit sends a single confirm', async () => {
     let release: (v: unknown) => void = () => {};

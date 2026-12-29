@@ -72,6 +72,8 @@ function hostedView(v: HostedCheckoutView) {
     },
     // Venta de cobro único ya cobrada/cobrando por otro checkout: este no cobra.
     sale_closed: v.saleClosed,
+    // Enlace desactivado por el comercio: este checkout ya no puede cobrar.
+    link_inactive: v.linkInactive,
   };
 }
 

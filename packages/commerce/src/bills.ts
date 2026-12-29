@@ -19,7 +19,8 @@ import { VenueNotFoundError, assertVenue, venueCan, type VenueAccess } from './v
 
 const CHARGED = ['succeeded', 'partially_refunded', 'refunded'];
 
-export type AllocationCharge = 'none' | 'failed' | 'in_progress' | 'charged';
+/** `refunded` = se cobró y se devolvió entera: no cuenta como cobrada. */
+export type AllocationCharge = 'none' | 'failed' | 'in_progress' | 'charged' | 'refunded';
 
 export interface BillLineDto {
   id: string;
@@ -42,6 +43,8 @@ export interface AllocationDto {
   voidReason: string | null;
   /** Estado del cobro DERIVADO de los intents del link (servidor). */
   charge: AllocationCharge;
+  /** Parte del cobro ya devuelta: vuelve a estar por cobrar en la cuenta. */
+  refunded: bigint;
   chargeIntentId: string | null;
   lineIds: string[];
   createdAt: string;
@@ -61,6 +64,10 @@ export interface BillDto {
   allocated: bigint;
   remainder: bigint;
   charged: bigint;
+  /** Devuelto de lo cobrado en esta cuenta, siga viva la fracción o no. */
+  refunded: bigint;
+  /** Todo lo que falta es dinero ya cobrado y devuelto: se puede cerrar así. */
+  closableRefunded: boolean;
   /** Cobros confirmados sobre fracciones anuladas: requieren revisión. */
   anomalies: Array<{ allocationId: string; paymentIntentId: string }>;
   createdAt: string;
@@ -274,8 +281,9 @@ export class BillService {
 
   /**
    * Anula una fracción SIN cobro: bloquea su link, comprueba que ningún
-   * intent cobró ni retiene, y lo deshabilita (0060 impide intents nuevos
-   * sobre links inactivos). Con cobro: 409, se resuelve por devolución.
+   * intent cobró ni retiene, y lo deshabilita (el motor impide crear intents
+   * y arrancar cobros sobre links inactivos: 0060 y 0085). Con cobro: 409, se
+   * resuelve por devolución; devuelta entera, ya se puede anular.
    */
   async voidAllocation(
     tenantId: string,
@@ -300,7 +308,7 @@ export class BillService {
         const held = await c.query(
           `SELECT 1 FROM payment_intents
             WHERE payment_link_id = $1 AND NOT (status = ANY($2::text[])) LIMIT 1`,
-          [alloc.payment_link_id, SALE_RELEASING_STATUSES]
+          [alloc.payment_link_id, [...SALE_RELEASING_STATUSES, 'refunded']]
         );
         if ((held.rowCount ?? 0) > 0) throw new AllocationHeldError();
         await c.query(
@@ -338,15 +346,58 @@ export class BillService {
   // ── Internos ──────────────────────────────────────────────────────────────
 
   /**
-   * Verificación en servidor: si cada asignación viva tiene cobro confirmado
-   * y suman el total, la cuenta pasa a `paid` y el pedido a `closed`.
+   * Verificación en servidor: si lo cobrado y NO devuelto de las asignaciones
+   * vivas suma el total, la cuenta pasa a `paid` y el pedido a `closed`. (El
+   * motor garantiza Σ vivas netas ≤ total, así que nada queda pendiente.)
    */
   async settleIn(c: PoolClient, tenantId: string, billId: string): Promise<BillDto> {
     const bill = await this.getIn(c, billId);
     if (bill.status !== 'open') return bill;
-    const live = bill.allocations.filter((a) => !a.voided);
-    const allCharged = live.length > 0 && live.every((a) => a.charge === 'charged');
-    if (!allCharged || bill.charged !== bill.total) return bill;
+    if (bill.charged !== bill.total) return bill;
+    return this.closeIn(c, tenantId, billId, 'bill_paid', { total: bill.total.toString() }, null);
+  }
+
+  /**
+   * Cierra una cuenta cuya única diferencia es dinero cobrado y DEVUELTO (una
+   * cortesía, un cliente que se fue): no se vuelve a cobrar. Decisión explícita
+   * del personal, con motivo; sin ella la mesa seguiría ocupada.
+   */
+  async closeRefunded(
+    tenantId: string,
+    access: VenueAccess,
+    billId: string,
+    input: { reason: string; expectedVersion: number }
+  ): Promise<BillDto> {
+    return withTenantTransaction(this.appPool, tenantId, async (c) => {
+      await this.lockIn(c, tenantId, access, billId, input.expectedVersion);
+      const bill = await this.getIn(c, billId);
+      if (!bill.closableRefunded) {
+        throw new BillAllocationError('Only bills whose missing amount was refunded can be closed');
+      }
+      return this.closeIn(
+        c,
+        tenantId,
+        billId,
+        'bill_closed_refunded',
+        {
+          total: bill.total.toString(),
+          charged: bill.charged.toString(),
+          refunded: bill.refunded.toString(),
+          reason: input.reason.trim(),
+        },
+        access.userId
+      );
+    });
+  }
+
+  private async closeIn(
+    c: PoolClient,
+    tenantId: string,
+    billId: string,
+    event: 'bill_paid' | 'bill_closed_refunded',
+    payload: Record<string, string>,
+    actorId: string | null
+  ): Promise<BillDto> {
     const upd = await c.query<{ order_id: string }>(
       `UPDATE dining_bills SET status = 'paid', closed_at = now(), version = version + 1
         WHERE id = $1 AND status = 'open' RETURNING order_id`,
@@ -365,9 +416,9 @@ export class BillService {
           o.rows[0].branch_id,
           upd.rows[0].order_id,
           null,
-          'bill_paid',
-          { total: bill.total.toString() },
-          null
+          event,
+          payload,
+          actorId
         );
       }
     }
@@ -425,6 +476,7 @@ export class BillService {
       charged_id: string | null;
       holding_id: string | null;
       failed: boolean;
+      refunded: string;
       line_ids: string[] | null;
     }>(
       `SELECT a.id, a.kind, a.amount::text, a.label, a.payment_link_id, a.voided_at,
@@ -435,6 +487,8 @@ export class BillService {
                  AND NOT (p.status = ANY($3::text[])) ORDER BY p.created_at DESC LIMIT 1) AS holding_id,
               EXISTS (SELECT 1 FROM payment_intents p WHERE p.payment_link_id = a.payment_link_id
                  AND p.status = 'failed') AS failed,
+              (SELECT COALESCE(SUM(p.amount_refunded), 0)::text FROM payment_intents p
+                WHERE p.payment_link_id = a.payment_link_id) AS refunded,
               (SELECT array_agg(i.bill_line_id) FROM dining_bill_allocation_items i
                 WHERE i.allocation_id = a.id) AS line_ids
          FROM dining_bill_allocations a WHERE a.bill_id = $1 ORDER BY a.created_at, a.id`,
@@ -450,22 +504,26 @@ export class BillService {
       voided: a.voided_at !== null,
       voidReason: a.void_reason,
       charge: a.charged_id
-        ? 'charged'
+        ? BigInt(a.refunded) >= BigInt(a.amount)
+          ? 'refunded'
+          : 'charged'
         : a.holding_id
           ? 'in_progress'
           : a.failed
             ? 'failed'
             : 'none',
+      refunded: BigInt(a.refunded),
       chargeIntentId: a.charged_id ?? a.holding_id,
       lineIds: a.line_ids ?? [],
       createdAt: a.created_at.toISOString(),
     }));
     const liveAllocs = allocations.filter((a) => !a.voided);
-    const allocated = liveAllocs.reduce((s, a) => s + a.amount, 0n);
+    const allocated = liveAllocs.reduce((s, a) => s + a.amount - a.refunded, 0n);
     const charged = liveAllocs
       .filter((a) => a.charge === 'charged')
-      .reduce((s, a) => s + a.amount, 0n);
+      .reduce((s, a) => s + a.amount - a.refunded, 0n);
     const total = BigInt(row.total);
+    const refunded = allocations.reduce((s, a) => s + a.refunded, 0n);
     return {
       id: row.id,
       orderId: row.order_id,
@@ -487,8 +545,15 @@ export class BillService {
       })),
       allocations,
       allocated,
-      remainder: total - allocated,
+      // Cerrada: lo que se devuelva después ya no está por cobrar.
+      remainder: row.status === 'open' ? total - allocated : 0n,
       charged,
+      refunded,
+      closableRefunded:
+        row.status === 'open' &&
+        refunded > 0n &&
+        total - charged <= refunded &&
+        liveAllocs.every((a) => a.charge === 'charged' || a.charge === 'refunded'),
       anomalies: allocations
         .filter((a) => a.voided && a.charge === 'charged' && a.chargeIntentId)
         .map((a) => ({ allocationId: a.id, paymentIntentId: a.chargeIntentId! })),
@@ -531,10 +596,14 @@ export class BillService {
     return b;
   }
 
+  /** Σ (fracción viva − devuelto): la misma cuenta que hace el motor (0085). */
   private async liveSumIn(c: PoolClient, billId: string): Promise<bigint> {
     const r = await c.query<{ s: string }>(
-      `SELECT COALESCE(SUM(amount), 0)::text AS s FROM dining_bill_allocations
-        WHERE bill_id = $1 AND voided_at IS NULL`,
+      `SELECT COALESCE(SUM(a.amount - COALESCE(
+                (SELECT SUM(p.amount_refunded) FROM payment_intents p
+                  WHERE p.payment_link_id = a.payment_link_id), 0)), 0)::text AS s
+         FROM dining_bill_allocations a
+        WHERE a.bill_id = $1 AND a.voided_at IS NULL`,
       [billId]
     );
     return BigInt(r.rows[0]!.s);

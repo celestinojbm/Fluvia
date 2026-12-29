@@ -30,6 +30,16 @@ describe('FlatBpsFeeSchedule (motor de fees)', () => {
     }
   });
 
+  it('con tarifa menor al 100% el comercio siempre recibe algo: la comisión no se come el cobro', () => {
+    // Si comisión == importe, el asiento de captura es imposible y el cobro ya
+    // aprobado por el proveedor se quedaría sin registrar para siempre.
+    for (const m of [1, 2, 3, 49, 50]) {
+      expect(two.platformFee(cop(m)).amount < BigInt(m)).toBe(true);
+    }
+    expect(two.platformFee(cop(1)).amount).toBe(0n);
+    expect(new FlatBpsFeeSchedule(9_999).platformFee(cop(5)).amount).toBe(4n);
+  });
+
   it('bps=0 y ZERO_FEE_SCHEDULE no cobran', () => {
     expect(new FlatBpsFeeSchedule(0).platformFee(cop(100_000)).amount).toBe(0n);
     expect(ZERO_FEE_SCHEDULE.platformFee(cop(100_000)).amount).toBe(0n);
