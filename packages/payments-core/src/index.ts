@@ -60,6 +60,16 @@ export {
   type ScheduledInstallment,
 } from './installment-plans.js';
 export {
+  INSTALLMENT_OVERCHARGE_SQLSTATE,
+  InstallmentChargeService,
+  InstallmentNotFoundError,
+  InstallmentOverchargeError,
+  InstallmentRateMismatchError,
+  type ChargeInstallmentInput,
+  type InstallmentChargeDto,
+  type InstallmentStatementDto,
+} from './installment-charges.js';
+export {
   MAX_REDIRECT_URL_LENGTH,
   REDIRECT_URL_RULE_MESSAGE,
   isSafeRedirectUrl,

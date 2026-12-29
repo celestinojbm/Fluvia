@@ -165,8 +165,9 @@ export class ReconciliationService {
    * Concilia un reporte `open`: FULL OUTER JOIN entre las líneas del proveedor y
    * los intentos `succeeded` del tenant (mismo proveedor/moneda, dentro del
    * periodo), y una línea sin contraparte cuya referencia se cobró en OTRA moneda
-   * es `currency_mismatch` (montos no comparables). Clasifica cada referencia y persiste `reconciliation_entries` +
-   * marca el reporte `reconciled`. Todo en UNA transacción.
+   * es `currency_mismatch` (montos no comparables). Un cobro con liquidación
+   * pactada (0073) se compara por esa moneda y ese monto. Clasifica cada
+   * referencia, persiste `reconciliation_entries` y marca el reporte `reconciled`. Todo en UNA transacción.
    */
   async reconcile(tenantId: string, reportId: string): Promise<ReconciliationSummary> {
     return withTenantTransaction(
@@ -176,7 +177,23 @@ export class ReconciliationService {
         const report = await this.loadOpenReport(c, reportId);
 
         const res = await c.query<{ status: ReconciliationStatus }>(
-          `WITH charges AS (
+          `WITH agreed AS (
+           -- Lo ESPERADO de cada cobro: su liquidación pactada (0073) si la fijó
+           -- al crearse; si no, su propio monto y moneda. Espejo de 0082.
+           SELECT pa.id, pa.provider_ref, pa.intent_id, pa.resolved_at,
+             CASE WHEN fx.applies THEN pi.settlement_amount ELSE pa.amount END AS amount,
+             CASE WHEN fx.applies THEN pi.settlement_currency ELSE pa.currency END AS currency
+           FROM payment_attempts pa
+           JOIN payment_intents pi ON pi.id = pa.intent_id AND pi.tenant_id = pa.tenant_id
+           CROSS JOIN LATERAL (
+             SELECT pi.settlement_currency IS NOT NULL
+                AND pa.currency = pi.currency AND pa.amount = pi.amount AS applies
+           ) fx
+           WHERE pa.tenant_id = $1 AND pa.provider = $2 AND pa.status = 'succeeded'
+             AND pa.provider_ref IS NOT NULL
+             AND pa.resolved_at >= $4 AND pa.resolved_at < $5
+         ),
+         charges AS (
            -- La moneda del reporte va primero: un cobro en otra moneda solo queda
            -- con rn = 1 si no hay ninguno en ella (desempate: el más antiguo).
            SELECT provider_ref, amount, currency, intent_id,
@@ -184,10 +201,7 @@ export class ReconciliationService {
              row_number() OVER (
                PARTITION BY provider_ref ORDER BY currency <> $3, resolved_at, id
              ) AS rn
-           FROM payment_attempts
-           WHERE tenant_id = $1 AND provider = $2 AND status = 'succeeded'
-             AND provider_ref IS NOT NULL
-             AND resolved_at >= $4 AND resolved_at < $5
+           FROM agreed
          ),
          ledger AS (
            SELECT * FROM charges WHERE NOT is_foreign OR rn = 1

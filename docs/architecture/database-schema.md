@@ -48,3 +48,18 @@ Fuera de alcance, a propósito: pagos y conversión (tasa, fecha y fuente por cu
 ## Convenciones para toda migración futura
 
 Ver `data-model.md` §2. Además: migraciones expand-and-contract (nunca destructivas automáticas), dry-run en CI contra base con datos, y toda tabla nueva declara en el PR su clasificación de datos y si es tenant-scoped (RLS) o global.
+
+### `installment_charges` (0083, #94)
+
+Une una cuota con cada `payment_intent` que la cobra. **No guarda montos**: lo pagado
+se deriva del intent (`amount_captured − amount_refunded`) y la tasa es la que el
+intent fijó al crearse (0073). Reglas del motor:
+
+- un intent pertenece como máximo a una cuota, y nace en `created`;
+- el intent está en la moneda del contrato y se liquida en la moneda de pago de la
+  cuota; sin tasa registrada no entra un cobro en otra moneda;
+- los cobros vivos de una cuota no superan su monto (`FV461`), bajo lock de la cuota;
+- el vínculo es inmutable. Un pago fallido o devuelto libera su cupo.
+
+El ledger registra solo la moneda del cobro; el lado de la moneda de pago vive en el
+intent. La conciliación compara la liquidación pactada, si existe (0082).

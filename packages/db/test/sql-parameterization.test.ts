@@ -47,6 +47,7 @@ const ALLOWED_INTERPOLATIONS: Record<string, string> = {
   LINK_COLUMNS: 'lista de columnas constante',
   INSTALLMENT_PLAN_COLUMNS: 'lista de columnas constante (#93, installment_plans)',
   INSTALLMENT_COLUMNS: 'lista de columnas constante (#93, installments)',
+  CUOTA_COLUMNS: 'lista de columnas constante (#94, installment-charges)',
   CASE_COLUMNS: 'lista de columnas constante',
   EVENT_COLUMNS: 'lista de columnas constante',
   KILL_SWITCH_COLUMNS: 'lista de columnas constante',
