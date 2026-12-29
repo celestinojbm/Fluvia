@@ -1,5 +1,16 @@
 export { Money } from './money.js';
 export {
+  formatMoney,
+  formatDate,
+  isFluviaLocale,
+  assertFluviaLocale,
+  UnsupportedLocaleError,
+  FLUVIA_LOCALES,
+  DEFAULT_TIME_ZONE,
+  type FluviaLocale,
+  type FormatDateOptions,
+} from './format.js';
+export {
   CURRENCIES,
   CURRENCY_CODES,
   isCurrencyCode,
