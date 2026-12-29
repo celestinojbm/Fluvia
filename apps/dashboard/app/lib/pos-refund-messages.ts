@@ -4,7 +4,7 @@ import type { RefundStatus } from './pos-refund-contract';
 /**
  * Textos de la devolución de una venta del POS (es/en). Tono de cajero y
  * honesto con el entorno: dinero simulado, MockProvider, sin prometer plazos
- * bancarios ni reglas de un país (PEND-007/PEND-008 siguen abiertas).
+ * bancarios ni reglas de un país (PEND-007 sigue abierta).
  */
 export interface PosRefundMessages {
   title: string;

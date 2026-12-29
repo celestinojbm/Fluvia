@@ -5,7 +5,7 @@ import type { RefundStatus } from './pos-refund-contract';
  * Textos del justificante de cobro del POS (es/en). Es un justificante
  * OPERATIVO del sandbox: nunca se presenta como factura ni documento fiscal
  * (sin numeración fiscal, sin impuestos, sin requisitos legales de un país —
- * PEND-007/PEND-008 siguen abiertas).
+ * PEND-007 sigue abierta).
  */
 export interface PosReceiptMessages {
   pageTitle: string;

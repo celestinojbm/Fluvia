@@ -158,9 +158,8 @@ export default async function SettingsPage({ params }: { params: Promise<{ orgId
       <Callout tone="info" title="Mercado, moneda e impuestos">
         <p>
           La dirección de producto apunta a Venezuela, pero no se cambió ningún contrato: el país
-          del onboarding, el formato y las monedas siguen el registro actual (VES aún no está en
-          él), no se calculan impuestos y el exponente de COP sigue abierto. Son decisiones
-          pendientes (PEND-007, PEND-008), no configuraciones de esta pantalla.
+          del onboarding y el formato siguen el registro actual y no se calculan impuestos. Es una
+          decisión pendiente (PEND-007), no una configuración de esta pantalla.
         </p>
       </Callout>
     </main>

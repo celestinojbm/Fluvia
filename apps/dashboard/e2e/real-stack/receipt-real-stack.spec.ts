@@ -18,8 +18,8 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
  * lecturas REALES de la API (`payment_intents/:id`, `refunds?payment_intent_id=`)
  * hechas con la misma sesión. Nada de stub.
  *
- * COP se muestra con exponente 0 (regla de visualización existente, PEND-008):
- * los dígitos del importe mostrado son las unidades menores de la API.
+ * COP se muestra con dos decimales, como el motor (PEND-008 resuelta): los
+ * dígitos del importe mostrado son las unidades menores de la API.
  */
 
 const APP = 'http://127.0.0.1:3200';
@@ -149,7 +149,7 @@ test('(a) cobro confirmado desde el POS: el justificante coincide con la API', a
 
   const { page, intent } = await checkReceipt('a-cobro-confirmado');
   expect(intent.status).toBe('succeeded');
-  expect(intent.amount_captured).toBe(50000);
+  expect(intent.amount_captured).toBe(5_000_000);
   await expect(page.getByTestId('pos-receipt-concept')).toHaveText(
     'Verificación justificante (sintético)'
   );
@@ -173,7 +173,7 @@ test('(b) devolución parcial confirmada: el justificante la refleja tal cual', 
   });
   const { page, intent, list } = await checkReceipt('b-parcial-confirmada');
   expect(intent.status).toBe('partially_refunded');
-  expect(intent.amount_refunded).toBe(12000);
+  expect(intent.amount_refunded).toBe(1_200_000);
   expect(list.data.map((r) => r.status)).toEqual(['succeeded']);
   await expect(page.getByTestId('pos-receipt-uncertain')).toHaveCount(0);
   if (EVIDENCE) {
@@ -201,10 +201,10 @@ test('(c) devolución indeterminate: pendiente de verificación, no suma como de
     { timeout: 30_000 }
   );
   const { page, intent, list, shown } = await checkReceipt('c-indeterminate');
-  // La API: sigue en 12000 devuelto; la nueva queda indeterminate.
-  expect(intent.amount_refunded).toBe(12000);
+  // La API: sigue en 12.000,00 devuelto; la nueva queda indeterminate.
+  expect(intent.amount_refunded).toBe(1_200_000);
   expect(list.data.map((r) => r.status).sort()).toEqual(['indeterminate', 'succeeded']);
-  expect(shown.refunded).toBe(12000);
+  expect(shown.refunded).toBe(1_200_000);
   await expect(page.getByTestId('pos-receipt-uncertain')).toContainText(
     'NO las cuenta como devueltas'
   );
@@ -242,7 +242,7 @@ test('(d) más de 100 devoluciones reales: sin desglose, total de la API', async
   // La API real: 100 en la ventana, ninguna es la indeterminate antigua.
   expect(window100.data).toHaveLength(100);
   expect(window100.data.some((r) => r.status === 'indeterminate')).toBe(false);
-  expect(intent.amount_refunded).toBe(12000 + 100);
+  expect(intent.amount_refunded).toBe(1_200_000 + 100);
 
   const page = await ctx.newPage();
   await page.goto(`${APP}/o/${ORG}/pos/receipts/${paymentId}`);

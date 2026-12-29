@@ -68,7 +68,7 @@ Contrato mínimo propuesto (para decidir, no implementado): `POST /v1/organizati
 ## 5. Decisiones pendientes (humanas)
 
 - **PEND-007 — mercado inicial**: el repo registra Colombia (decisión #15); el propietario evalúa Venezuela. El POS es neutral: moneda por defecto = la del comercio; lista de monedas = registro de `@fluvia/money` (VES **no** está en ese registro). En el checkout la etiqueta «PSE» (medio colombiano) se sustituyó por «Transferencia de prueba». Siguen con supuesto Colombia, sin tocar: el locale `es-CO` de formato, el país del onboarding y la matriz jurisdiccional. No se cambió país, moneda, impuestos ni reglas regulatorias.
-- **PEND-008 — exponente de COP**: `@fluvia/money` define COP con exponente 2; `formatAmount` (dashboard y checkout) y el showroom del PR #47 lo tratan como exponente 0. El POS convierte con la regla de **visualización** (`displayExponent`) para que cajero y comprador vean el mismo importe; un test fija la discrepancia para que se resuelva en un solo cambio.
+- **PEND-008 — exponente de COP (resuelta, PR #120)**: una sola regla, la del motor. `@fluvia/money` define COP con exponente 2; `formatAmount` (dashboard y checkout), el POS (`displayExponent`) y el catálogo de demo usan 2: «$ 50.000,00» son 5.000.000 centavos. Un test compara las tablas de la UI con el motor.
 
 ## 6. Verificación
 
@@ -137,7 +137,7 @@ Recorrido: **Cobro aprobado → «Devolver…» → todo o una parte (+ motivo) 
 4. **Ventana de 100 devoluciones** por cobro, sin cursor: si se llena, el POS no calcula el cupo y remite al detalle del pago.
 5. Resultado incierto con la petición aún en vuelo: una relectura puede no verla todavía; por eso la key se conserva por borrador (importe + motivo) hasta un éxito, y rehacer el mismo borrador la reutiliza.
 6. La página genérica del pago conserva su formulario en unidades menores (fuera de alcance); ahora pasa por el mismo guard CSRF.
-7. Moneda/exponente: se usa la regla de visualización existente (PEND-008 sin decidir); no se tocan país, impuestos ni reglas de COP (PEND-007).
+7. Moneda/exponente: se usa el exponente del motor (PEND-008, resuelta en #120); no se tocan país, impuestos ni reglas de COP (PEND-007).
 
 **Verificación en navegador** (local: PG 16, Redis, API/worker `NODE_ENV=local`, checkout y dashboard `next start`, seed de demo, MockProvider). Recorrido a 390/768/1440 px sin scroll horizontal (comprobado `scrollWidth ≤ clientWidth` en cada captura), tramo parcial completo **solo con teclado** a 390 px (foco en la opción, flecha ⇒ importe, Enter ⇒ confirmación enfocada, Tab+Enter ⇒ devolver). Capturas saneadas (ids → `••••` + 4 últimos, URL de checkout y correos eliminados):
 
@@ -215,7 +215,7 @@ Local (no CI): PostgreSQL 16, Redis, API real (`apps/api/e2e/refund-timeout-serv
 - **Cómo se llega a `indeterminate` por la vía real.** `MockPaymentProvider.refundPayment` aprueba siempre. El lanzador arranca la API real (`src/server.ts`) y cambia **solo** una cosa: si existe un fichero-bandera, la **siguiente** devolución enviada al mock lanza `ProviderTimeoutError`, y el `RefundService` real recorre su rama de desenlace desconocido (reserva retenida). Solo `local`/`test`. No toca código de producto.
 - **Recorrido como cajero, desde el POS**: (a) venta COP 50.000 → checkout alojado → el comprador paga (`tok_approve`) → aprobado; (b) devolución parcial 12.000 **confirmada**; (c) devolución parcial 8.000 con timeout ⇒ **`indeterminate`**; (d) 100 devoluciones más de 1 por la API (sesión real) ⇒ 102 en total.
 - **Comparación**: tras cada paso, el texto del justificante (importe cobrado, devuelto, estado, importe y estado de **cada** devolución) se compara con `payment_intents/:id` y `refunds?payment_intent_id=` leídos con la misma sesión. Coincidieron en los cuatro pasos ([`real-stack-comparison.json`](pos-evidence/real-stack-comparison.json)). Fila final en PostgreSQL: `partially_refunded | 50000 | 12100 | 102 devoluciones | succeeded:12000, indeterminate:8000`. En (d) la ventana de la API **no** contiene la `indeterminate` (es la más antigua) y el justificante no muestra desglose.
-- COP se muestra con exponente 0 («$ 50.000»): es la regla de visualización existente (PEND-008, sin cambios).
+- COP se muestra con dos decimales («$ 50.000,00»), como el motor (PEND-008, resuelta en #120).
 
 #### E2E de navegador versionado (CI)
 

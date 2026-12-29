@@ -47,5 +47,5 @@ a4d89c7c0c5cc042146bc19b197beb8e4f3a179484a8135db6ddee2ba5b7e1ca  dl_currency_is
 - No convierte ni muestra equivalencias VES ↔ USD; no hay tasa BCV ni tipo de cambio.
 - No redenomina ni reinterpreta importes históricos.
 - No calcula IVA ni IGTF.
-- No cambia el exponente de COP (PEND-008 sigue abierta: el dominio usa 2, la presentación 0).
+- No cambia el exponente de COP en el motor (2). La presentación pasó a usar el mismo en #120 (PEND-008).
 - Las ventas históricas conservan su moneda: no se migran filas.

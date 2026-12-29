@@ -431,7 +431,7 @@ test('9. caja, clientes, equipo y configuración', async () => {
   await expect(page.getByText('No conectados')).toBeVisible();
   await checkScreen(page, '25-configuracion');
   await page.goto(`${O}?period=7d&currency=COP`);
-  await expect(page.locator('.fx-hero-value')).not.toHaveText(/^\$ 0 COP$/);
+  await expect(page.locator('.fx-hero-value')).not.toHaveText(/^\$ 0,00 COP$/);
   await expect(page.getByRole('region', { name: 'Más vendidos' })).toContainText('Café molido');
   await checkScreen(page, '26-inicio-con-actividad');
 });
