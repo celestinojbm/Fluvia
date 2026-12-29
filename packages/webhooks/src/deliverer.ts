@@ -387,6 +387,10 @@ export class WebhookDeliverer {
     });
   }
 
+  /**
+   * Una entrega CONFIRMADA prevalece sobre el barrido de otro worker que, con el
+   * lease vencido, ya la dio por muerta.
+   */
   private async finish(
     row: ClaimedRow,
     stats: DelivererRunStats,
@@ -398,7 +402,7 @@ export class WebhookDeliverer {
        SET status = $2,
            delivered_at = CASE WHEN $2 = 'delivered' THEN now() ELSE delivered_at END,
            last_error = $3, locked_by = NULL
-       WHERE id = $1 AND status = 'pending'`,
+       WHERE id = $1 AND (status = 'pending' OR (status = 'dead' AND $2 = 'delivered'))`,
       [row.id, status, error]
     );
     if (status === 'delivered') stats.delivered += 1;

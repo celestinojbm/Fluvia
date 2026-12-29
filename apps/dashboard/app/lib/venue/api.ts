@@ -160,6 +160,9 @@ export interface Bill {
   allocated: number;
   remainder: number;
   charged: number;
+  refunded: number;
+  /** Lo único que falta es dinero cobrado y devuelto. */
+  closable_refunded: boolean;
   lines: Array<{
     id: string;
     name: string;

@@ -6,6 +6,7 @@ import {
   PaymentLinkInvalidMerchantError,
   PaymentLinkNotFoundError,
   SaleAlreadyChargedError,
+  isInactiveLinkViolation,
 } from './errors.js';
 import { PaymentIntentService } from './service.js';
 
@@ -369,6 +370,9 @@ export class PaymentLinkService {
         clientSecret: session.clientSecret,
         url: session.url,
       };
+    }).catch((err: unknown) => {
+      // Se desactivó entre resolverlo y crear el intent.
+      throw isInactiveLinkViolation(err) ? new PaymentLinkNotFoundError() : err;
     });
   }
 }

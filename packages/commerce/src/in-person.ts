@@ -1,6 +1,10 @@
 import { withTenantTransaction, type Pool, type PoolClient } from '@fluvia/db';
 import { Money } from '@fluvia/money';
-import type { CheckoutSessionService, PaymentLinkService } from '@fluvia/payments-core';
+import {
+  PaymentLinkInactiveError,
+  type CheckoutSessionService,
+  type PaymentLinkService,
+} from '@fluvia/payments-core';
 import { CollectionNotEnabledError, type BusinessProfileService } from './business.js';
 import { CommerceError, hasEngineMessage } from './errors.js';
 import { VenueForbiddenError, venueCan, type VenueAccess } from './venue.js';
@@ -346,8 +350,20 @@ export class InPersonService {
           session.clientSecret,
           SIMULATOR_OUTCOMES[outcome]
         );
-      } catch {
-        // Un fallo de transporte no aprueba ni rechaza: el estado sale del intent.
+      } catch (err) {
+        // Un fallo de transporte no aprueba ni rechaza: el estado sale del
+        // intent. El enlace desactivado sí es CIERTO: el cobro no empezó.
+        if (err instanceof PaymentLinkInactiveError) {
+          await withTenantTransaction(this.appPool, tenantId, (c) =>
+            c.query(
+              `UPDATE in_person_payments
+                  SET state = 'declined', failure_code = 'payment_link_inactive',
+                      version = version + 1, updated_at = now()
+                WHERE id = $1 AND state = 'processing'`,
+              [id]
+            )
+          );
+        }
       }
     }
     return this.get(tenantId, userId, id);
