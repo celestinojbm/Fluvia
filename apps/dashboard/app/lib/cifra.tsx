@@ -36,21 +36,33 @@ export function Cifra({ children: texto }: { children: string }) {
   );
 }
 
-/** Compara contando desde la derecha: unidades con unidades aunque el importe gane una cifra. */
+/** «Bs 1.234,50» → «Bs », «1.234,50» y lo que siga a la última cifra. */
+const partes = (t: string) => /^(\D*)(.*?)(\D*)$/s.exec(t)!.slice(1) as [string, string, string];
+
+/**
+ * Compara contando desde la derecha: unidades con unidades aunque el importe
+ * gane una cifra. Si cambia la moneda o el signo, el importe pasa entero: por
+ * columnas se mezclarían dos cantidades y se leería una que no existe.
+ */
 export function columnas(antes: string, ahora: string): { ahora: string; antes: string | null }[] {
-  const a = [...antes];
-  const b = [...ahora];
-  return b.map((c, i) => {
-    const viejo = a[a.length - (b.length - i)] ?? '';
-    return { ahora: c, antes: viejo === c ? null : viejo };
-  });
+  const [ini, num, fin] = partes(ahora);
+  const [iniA, numA, finA] = partes(antes);
+  if (ini !== iniA || fin !== finA) return [{ ahora, antes }];
+  const quieto = (t: string) => [...t].map((c) => ({ ahora: c, antes: null }));
+  return [
+    ...quieto(ini),
+    ...[...num].map((c, i) => {
+      const viejo = numA[numA.length - (num.length - i)] ?? '';
+      return { ahora: c, antes: viejo === c ? null : viejo };
+    }),
+    ...quieto(fin),
+  ];
 }
 
 const numero = (t: string) => BigInt(t.replace(/\D/g, '') || '0');
 
 function rodar(caja: HTMLElement, rueda: HTMLElement, antes: string, ahora: string) {
   if (!rueda.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const sentido = numero(ahora) >= numero(antes) ? 1 : -1;
   const pieza = (texto: string, clase: string) => {
     const el = document.createElement('span');
     el.className = clase;
@@ -59,9 +71,12 @@ function rodar(caja: HTMLElement, rueda: HTMLElement, antes: string, ahora: stri
   };
   const marchas: Promise<unknown>[] = [];
   const cols = columnas(antes, ahora);
+  const entero = cols.length === 1 && ahora.length > 1;
+  // Entre monedas no hay «más» ni «menos»: siempre pasa hacia arriba.
+  const sentido = entero || numero(ahora) >= numero(antes) ? 1 : -1;
   const dibujo = cols.map((c, i) => {
     if (c.antes === null) return pieza(c.ahora, 'fl-cifra-col');
-    const col = pieza('', 'fl-cifra-col');
+    const col = pieza('', entero ? 'fl-cifra-col fl-cifra-entera' : 'fl-cifra-col');
     const entra = pieza(c.ahora, 'fl-cifra-entra');
     const sale = pieza(c.antes, 'fl-cifra-sale');
     col.append(entra, sale);

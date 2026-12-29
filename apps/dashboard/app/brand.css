@@ -284,7 +284,7 @@ output {
 .fl-cifra-rueda {
   position: absolute;
   inset: 0;
-  overflow: clip;
+  overflow-y: clip;
   white-space: pre;
   pointer-events: none;
 }
@@ -302,6 +302,10 @@ output {
   position: absolute;
   right: 0;
   top: 0;
+}
+.fl-cifra-entera .fl-cifra-sale {
+  right: auto;
+  left: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

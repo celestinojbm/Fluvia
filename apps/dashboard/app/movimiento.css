@@ -12,22 +12,21 @@
 /* --- entre pantallas ------------------------------------------------------
    Comercio y Personal navegan con cargas completas: el navegador enlaza la
    pantalla que sale con la que entra. Donde no exista, la navegación es la de
-   siempre. */
+   siempre.
+   Mientras dura, lo que viaja es una imagen y no se puede pulsar. Por eso solo
+   viaja la marca de sección; la raíz no participa y el resto de la pantalla
+   nueva está viva desde el primer fotograma. El contenido no puede viajar: Next
+   envía primero el esqueleto y el navegador enlazaría con él. */
 @media (prefers-reduced-motion: no-preference) {
   @view-transition {
     navigation: auto;
   }
 }
-.fx-side {
-  view-transition-name: fl-lado;
+:root {
+  view-transition-name: none;
 }
-.fx-top,
-.px-rail,
-.px-top {
-  view-transition-name: fl-barra;
-}
-.pm-tabs {
-  view-transition-name: fl-pestanas;
+::view-transition {
+  pointer-events: none;
 }
 /* La marca de «estás aquí» viaja de una sección a otra. */
 .fx-nav a[aria-current='page'],
@@ -35,79 +34,42 @@
 .pm-tabs a[aria-current='page'] .pm-tab-ico {
   view-transition-name: fl-activa;
 }
-.fx-main,
-.px-main {
-  view-transition-name: fl-contenido;
-}
-/* Cambiar de cuenta o de periodo: la cifra protagonista rueda a la nueva. */
-.pm-hero-amount,
-.fx-hero > .fx-hero-main .fx-hero-value {
-  view-transition-name: fl-cifra;
-}
-.pm-hero-top .pm-chip[aria-current='true'] {
-  view-transition-name: fl-cuenta;
-}
-/* La foto que se toca viaja a su ficha y vuelve (la marca PersonalShell). */
-[data-foto-ficha],
-[data-foto-viaja] {
-  view-transition-name: fl-foto;
-}
-
 ::view-transition-group(*) {
   animation-duration: 0.32s;
   animation-timing-function: var(--fl-frena);
 }
-/* El estado final se conserva hasta que acaba el viaje más largo: sin `both`, la pantalla
-   anterior reaparecería al terminar su fundido (el navegador lo hereda del grupo). */
+/* `both`: lo que se va no reaparece mientras termina el viaje más largo. */
 ::view-transition-old(*),
 ::view-transition-new(*) {
   animation-duration: 0.18s;
   animation-fill-mode: both;
 }
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-}
-::view-transition-old(root) {
+/* Lo que no tiene pareja en la pantalla nueva no se queda flotando encima de ella. */
+::view-transition-old(*):only-child {
   display: none;
 }
-/* El contenido se funde sin estirarse: lo que no cambia se queda quieto. */
-::view-transition-group(fl-contenido) {
-  animation: none;
+/* La foto de la ficha se asienta al llegar; está a la vista desde el primer fotograma. */
+[data-foto-ficha] {
+  animation: fl-posa 0.45s var(--fl-peso);
 }
-::view-transition-old(fl-contenido),
-::view-transition-new(fl-contenido) {
-  height: auto;
-  width: auto;
-}
-::view-transition-image-pair(fl-cifra) {
-  overflow: clip;
-}
-::view-transition-old(fl-cifra):not(:only-child) {
-  animation: fl-sale 0.34s var(--fl-frena) both;
-}
-::view-transition-new(fl-cifra):not(:only-child) {
-  animation: fl-entra 0.34s var(--fl-frena) both;
-}
-::view-transition-old(fl-foto),
-::view-transition-new(fl-foto) {
-  height: 100%;
-  width: 100%;
-  object-fit: cover;
-}
-::view-transition-group(fl-foto) {
-  z-index: 1;
-}
-@keyframes fl-sale {
-  to {
-    transform: translateY(-70%);
-    opacity: 0;
+@keyframes fl-posa {
+  from {
+    transform: scale(0.94);
   }
 }
-@keyframes fl-entra {
-  from {
-    transform: translateY(70%);
-    opacity: 0;
+
+/* --- cambios en la propia pantalla (lib/en-pantalla) -----------------------
+   Cuenta, periodo, moneda y categoría no recargan. Si la respuesta tarda, la
+   opción pulsada late suave: se sabe que está en camino. */
+:is(.pm-chip, .fx-seg a):has(> .fl-espera) {
+  animation: fl-late 0.9s 0.15s var(--fl-ease) infinite alternate;
+}
+.fl-espera {
+  display: none;
+}
+@keyframes fl-late {
+  to {
+    opacity: 0.5;
   }
 }
 
@@ -334,9 +296,14 @@
   }
 }
 
-/* Mientras carga, el esqueleto ocupa la pantalla: el pie no aparece arriba para saltar luego. */
+/* Mientras carga, el esqueleto ocupa la pantalla: el pie no aparece arriba para saltar luego.
+   Y el pie no sirve de ancla: si lo fuera, al volver atrás el navegador bajaría la lista
+   tanto como crece la página, en vez de dejarla donde estaba. */
 main[aria-busy='true'] {
   min-height: 100dvh;
+}
+:is(.px-main, .fx-main) > :not(main) {
+  overflow-anchor: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -345,6 +312,7 @@ main[aria-busy='true'] {
   *::after,
   *::backdrop {
     animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
     transition-delay: 0s !important;
   }
   :root :is(.fx-btn, .pb-btn, .pm-cta, .fx-pcard, .pb-card, .pm-tab-ico, button, a):active {

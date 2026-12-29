@@ -1,13 +1,14 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useState, type MouseEvent, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { FluviaLogo } from '../../lib/brand';
 import { CSRF_HEADER, CSRF_HEADER_VALUE } from '../../lib/csrf-header';
 import { Icon, type IconName } from '../../lib/icons';
 import { AssistantRoot, AssistantTrigger } from '../../lib/assistant/assistant';
 import { HideAmountsProvider } from './hide-amounts';
 import { RatesStrip } from '../../lib/fx-ui';
+import { Regreso } from '../../lib/regreso';
 
 /**
  * Estructura de Fluvia Personal: cinco destinos — Inicio · Tiendas · Pagar ·
@@ -45,16 +46,6 @@ function active(path: string, n: (typeof NAV)[number]) {
   return own || (n.match ?? []).some((m) => path === m || path.startsWith(`${m}/`));
 }
 
-/** La foto del producto que se abre se marca para que el navegador la lleve hasta su ficha (movimiento.css). */
-function marcaFoto(e: MouseEvent<HTMLElement>) {
-  const enlace = (e.target as Element).closest('a');
-  if (!enlace || e.metaKey || e.ctrlKey || e.shiftKey) return;
-  document
-    .querySelectorAll('[data-foto-viaja]')
-    .forEach((el) => el.removeAttribute('data-foto-viaja'));
-  enlace.querySelector('[data-foto]')?.setAttribute('data-foto-viaja', '');
-}
-
 export function PersonalShell({ name, children }: { name: string; children: ReactNode }) {
   const path = usePathname() ?? '';
   const [leaving, setLeaving] = useState(false);
@@ -69,7 +60,7 @@ export function PersonalShell({ name, children }: { name: string; children: Reac
   return (
     <HideAmountsProvider>
       <AssistantRoot base="/api/assistant/personal" surface="personal">
-        <div className="px-shell" onClickCapture={marcaFoto}>
+        <div className="px-shell">
           <a className="fx-skip" href="#px-main">
             Saltar al contenido
           </a>
@@ -106,6 +97,7 @@ export function PersonalShell({ name, children }: { name: string; children: Reac
           </header>
           <div id="px-main" className="px-main" tabIndex={-1}>
             <RatesStrip />
+            <Regreso />
             {children}
             <p className="px-sandbox-note">
               Entorno de prueba: datos sintéticos, proveedores simulados y sin dinero real. Fluvia

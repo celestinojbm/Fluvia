@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { EnPantalla } from './en-pantalla';
 import { fotoSrc } from './fotos';
 import { formatAmount } from './money-format';
 import type { CommerceInsights, Product } from './commerce-api';
@@ -90,20 +91,17 @@ export function Segmented({
   label: string;
   items: Array<{ href: string; label: ReactNode; current: boolean; title?: string }>;
 }) {
-  const nombre = label.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   return (
     <nav aria-label={label} className="fx-seg">
       {items.map((i) => (
-        <a
+        <EnPantalla
           key={i.href}
           href={i.href}
           aria-current={i.current ? 'true' : undefined}
           title={i.title}
-          // La píldora activa se desliza hasta la opción elegida (ver movimiento.css).
-          style={i.current ? { viewTransitionName: `fl-seg-${nombre}` } : undefined}
         >
           {i.label}
-        </a>
+        </EnPantalla>
       ))}
     </nav>
   );

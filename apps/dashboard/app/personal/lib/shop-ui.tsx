@@ -1,20 +1,29 @@
+import { Cifra } from '../../lib/cifra';
 import { fotoSrc } from '../../lib/fotos';
 import { Icon } from '../../lib/icons';
 import { money } from './format';
 import { CATEGORY_LABEL, type ShopProduct, type ShopSummary } from './shop-types';
 
-/** Importe con moneda inequívoca, ocultable («Ocultar importes»). */
+/**
+ * Importe con moneda inequívoca, ocultable («Ocultar importes»). `rueda`: cambia
+ * en la propia pantalla (p. ej. al elegir otra cuenta).
+ */
 export function Money({
   minor,
   currency,
   className,
+  rueda,
 }: {
   minor: string | number | bigint;
   currency: string;
   className?: string;
+  rueda?: boolean;
 }) {
+  const texto = money(minor, currency);
   return (
-    <span className={`pm-money${className ? ` ${className}` : ''}`}>{money(minor, currency)}</span>
+    <span className={`pm-money${className ? ` ${className}` : ''}`}>
+      {rueda ? <Cifra>{texto}</Cifra> : texto}
+    </span>
   );
 }
 
@@ -80,7 +89,6 @@ export function ProductCard({ product, showShop }: { product: ShopProduct; showS
             alt=""
             loading="lazy"
             decoding="async"
-            data-foto=""
           />
         ) : (
           <span className="pm-product-ph" aria-hidden="true">

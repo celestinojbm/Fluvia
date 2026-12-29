@@ -26,11 +26,24 @@ afterEach(() => {
 
 describe('columnas: qué cifras cambian, contadas desde la derecha', () => {
   it('compara unidades con unidades aunque el importe gane una cifra', () => {
-    const [, , , centenas, decenas, unidades, coma] = columnas('Bs 99,00', 'Bs 100,00');
-    expect(centenas).toEqual({ ahora: '1', antes: ' ' });
-    expect(decenas).toEqual({ ahora: '0', antes: '9' });
-    expect(unidades).toEqual({ ahora: '0', antes: '9' });
-    expect(coma).toEqual({ ahora: ',', antes: null });
+    expect(columnas('Bs 99,00', 'Bs 100,00')).toEqual([
+      { ahora: 'B', antes: null },
+      { ahora: 's', antes: null },
+      { ahora: ' ', antes: null },
+      { ahora: '1', antes: '' },
+      { ahora: '0', antes: '9' },
+      { ahora: '0', antes: '9' },
+      { ahora: ',', antes: null },
+      { ahora: '0', antes: null },
+      { ahora: '0', antes: null },
+    ]);
+  });
+  it('si cambia la moneda pasa el importe entero: mezclar columnas daría una cifra que no existe', () => {
+    expect(columnas('Bs 15.000,00', 'US$ 0,00')).toEqual([
+      { ahora: 'US$ 0,00', antes: 'Bs 15.000,00' },
+    ]);
+    expect(columnas('$ 0,00 COP', '$ 0,00 MXN')).toHaveLength(1);
+    expect(columnas('$ 5,00', '-$ 5,00')).toHaveLength(1);
   });
   it('solo marca lo que cambia', () => {
     expect(columnas('$12.50', '$13.50')).toEqual([
